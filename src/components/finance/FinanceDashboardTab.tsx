@@ -1,7 +1,7 @@
 import type { FinanceSummary, Account, Debt, Transaction } from '../../types/finance';
 import { ACCOUNT_TYPE_LABELS } from '../../types/finance';
 import { formatRupiah } from '../../services/finance';
-import { formatEstimatedPayoffMonthYear, formatJakarta } from '../../lib/time';
+import { formatJakarta } from '../../lib/time';
 import { Card, EmptyState } from '../ui';
 
 interface FinanceDashboardTabProps {
@@ -185,78 +185,30 @@ export function FinanceDashboardTab({
             </p>
           ) : (
             <div className="space-y-2.5">
-              {summary.upcomingDebts.slice(0, 4).map((d) => {
-                const isPaidOff = d.status === 'paid_off' || d.outstanding_principal <= 0;
-                const effectiveMonths = isPaidOff
-                  ? 0
-                  : d.remaining_tenor > 0
-                    ? d.remaining_tenor
-                    : d.monthly_installment > 0
-                      ? Math.ceil(d.outstanding_principal / d.monthly_installment)
-                      : 0;
-                const paidOffPercent = isPaidOff
-                  ? 100
-                  : d.principal_amount > 0
-                    ? Math.min(
-                        99,
-                        Math.max(
-                          0,
-                          Math.floor(
-                            ((d.principal_amount - d.outstanding_principal) / d.principal_amount) *
-                              100,
-                          ),
-                        ),
-                      )
-                    : 0;
-                const remainingPercent = Math.max(0, 100 - paidOffPercent);
-                const payoffLabel = formatEstimatedPayoffMonthYear(
-                  d.remaining_tenor,
-                  d.status,
-                  d.outstanding_principal,
-                  d.monthly_installment,
-                );
-
-                return (
-                  <div
-                    key={d.id}
-                    className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-800 truncate">{d.creditor_name}</p>
-                        <p className="text-[11px] text-slate-500">
-                          Tgl {d.due_day} • Sisa {effectiveMonths} bln
-                          {!isPaidOff && ` · Lunas ${payoffLabel}`}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-xs font-bold tabular-nums text-rose-600">
-                          {formatRupiah(d.monthly_installment)}/bln
-                        </p>
-                        <button
-                          onClick={() => onPayDebt(d)}
-                          className="mt-0.5 text-[10px] font-semibold text-indigo-600 hover:underline"
-                        >
-                          Bayar Cicilan
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[10px] tabular-nums text-slate-500">
-                        <span className="font-semibold text-indigo-600">{paidOffPercent}% lunas</span>
-                        {!isPaidOff && <span>{remainingPercent}% lagi menuju lunas</span>}
-                      </div>
-                      <div className="w-full bg-slate-200/70 rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className="bg-indigo-600 h-1.5 rounded-full transition-all duration-300"
-                          style={{ width: `${paidOffPercent}%` }}
-                        />
-                      </div>
-                    </div>
+              {summary.upcomingDebts.slice(0, 4).map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-100"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">{d.creditor_name}</p>
+                    <p className="text-[10px] text-slate-500">
+                      Jatuh tempo: Tgl {d.due_day} • Sisa {d.remaining_tenor} bln
+                    </p>
                   </div>
-                );
-              })}
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-bold text-rose-600">
+                      {formatRupiah(d.monthly_installment)}/bln
+                    </p>
+                    <button
+                      onClick={() => onPayDebt(d)}
+                      className="mt-0.5 text-[10px] font-semibold text-indigo-600 hover:underline"
+                    >
+                      Bayar Cicilan
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </Card>
