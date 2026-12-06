@@ -16,13 +16,22 @@ import {
   MONTH_NAMES,
   formatRupiah,
   formatRupiahShort,
+  formatMonthYearShort,
+  estimateDebtPayoffLabel,
   calculateCashFlowHistory,
   calculateCategoryBreakdown,
   calculateFinancialProjections,
   calculateCFPHealthAnalysis,
 } from './finance/cfpEngine';
 
-export { formatRupiah, formatRupiahShort, PALETTE, MONTH_NAMES };
+export {
+  formatRupiah,
+  formatRupiahShort,
+  formatMonthYearShort,
+  estimateDebtPayoffLabel,
+  PALETTE,
+  MONTH_NAMES,
+};
 
 const ACCOUNTS_KEY = 'ruanguang_accounts_all';
 const CATEGORIES_KEY = 'ruanguang_categories_all';
@@ -418,7 +427,7 @@ export async function createDebt(input: {
     interest_rate: Number(input.interest_rate) || 0,
     interest_type: 'flat',
     start_date: now.slice(0, 10),
-    original_tenor: Number(input.original_tenor) || 12,
+    original_tenor: Number(input.original_tenor) || Number(input.remaining_tenor) || 12,
     remaining_tenor: Number(input.remaining_tenor) || Number(input.original_tenor) || 12,
     monthly_installment: Number(input.monthly_installment) || 0,
     due_day: Math.max(1, Math.min(31, Number(input.due_day) || 1)),
@@ -463,6 +472,83 @@ export async function createDebt(input: {
   }
 
   return newDebt;
+}
+
+export async function updateDebt(
+  id: string,
+  patch: Partial<{
+    creditor_name: string;
+    debt_type: Debt['debt_type'];
+    principal_amount: number;
+    outstanding_principal: number;
+    monthly_installment: number;
+    due_day: number;
+    original_tenor: number;
+    remaining_tenor: number;
+    status: Debt['status'];
+    notes: string | null;
+  }>,
+): Promise<Debt | null> {
+  const now = new Date().toISOString();
+  const local = getLocal<Debt>(DEBTS_KEY);
+  let updatedItem: Debt | null = null;
+
+  const nextLocal = local.map((d) => {
+    if (d.id !== id) return d;
+    const remTenor =
+      patch.remaining_tenor !== undefined ? Math.max(0, Number(patch.remaining_tenor) || 0) : d.remaining_tenor;
+    const origTenor =
+      patch.original_tenor !== undefined
+        ? Math.max(remTenor, Number(patch.original_tenor) || 0)
+        : Math.max(d.original_tenor || remTenor, remTenor);
+    const outst =
+      patch.outstanding_principal !== undefined
+        ? Math.max(0, Number(patch.outstanding_principal) || 0)
+        : d.outstanding_principal;
+    const nextStatus =
+      patch.status ?? (remTenor === 0 || outst === 0 ? 'paid_off' : 'active');
+
+    updatedItem = {
+      ...d,
+      ...patch,
+      remaining_tenor: remTenor,
+      original_tenor: origTenor,
+      outstanding_principal: outst,
+      status: nextStatus,
+      updated_at: now,
+    };
+    return updatedItem;
+  });
+
+  setLocal(DEBTS_KEY, nextLocal);
+
+  try {
+    const dbPatch: Record<string, unknown> = { ...patch };
+    if (updatedItem) {
+      dbPatch.remaining_tenor = (updatedItem as Debt).remaining_tenor;
+      dbPatch.original_tenor = (updatedItem as Debt).original_tenor;
+      dbPatch.outstanding_principal = (updatedItem as Debt).outstanding_principal;
+      dbPatch.status = (updatedItem as Debt).status;
+    }
+    const { data, error } = await supabase
+      .from('debts')
+      .update(dbPatch)
+      .eq('id', id)
+      .select()
+      .single();
+    if (!error && data) {
+      const saved = data as Debt;
+      setLocal(
+        DEBTS_KEY,
+        nextLocal.map((d) => (d.id === id ? saved : d)),
+      );
+      return saved;
+    }
+  } catch (err) {
+    console.warn('Update debt remote error:', err);
+  }
+
+  return updatedItem;
 }
 
 export async function recordDebtPayment(input: {
@@ -634,10 +720,35 @@ export async function getFinanceSummary(): Promise<FinanceSummary> {
   );
 
   // 4. Analisis Kesehatan Finansial & Kesiapan Investasi CFP
+  // Jika bulan berjalan belum ada pemasukan/pengeluaran, gunakan rata-rata bulan aktif terakhir agar skor tetap berbasis data riil
+  const activeIncomeMonths = cashFlowHistory.filter((m) => m.income > 0);
+  const effectiveIncome =
+    monthlyIncome > 0
+      ? monthlyIncome
+      : activeIncomeMonths.length > 0
+        ? Math.round(
+            activeIncomeMonths.slice(-3).reduce((s, m) => s + m.income, 0) /
+              Math.min(3, activeIncomeMonths.length),
+          )
+        : 0;
+
+  const activeExpenseMonths = cashFlowHistory.filter((m) => m.expense + m.debtPayment > 0);
+  const effectiveExpense =
+    monthlyExpense > 0
+      ? monthlyExpense
+      : activeExpenseMonths.length > 0
+        ? Math.round(
+            activeExpenseMonths
+              .slice(-3)
+              .reduce((s, m) => s + m.expense + m.debtPayment, 0) /
+              Math.min(3, activeExpenseMonths.length),
+          )
+        : monthlyDebtObligation;
+
   const healthAnalysis = calculateCFPHealthAnalysis(
     totalBalance,
-    monthlyIncome,
-    monthlyExpense,
+    effectiveIncome,
+    effectiveExpense,
     monthlyDebtObligation,
     totalOutstandingDebt,
     activeDebts.length

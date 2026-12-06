@@ -11,6 +11,7 @@ import type { IgPostCategory, IgPostFormat, IgPostItem } from '../types/lapIg';
 import { useToast } from '../hooks/useToast';
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, SecondaryButton, SelectInput, TextInput } from '../components/ui';
 import { LapIgCharts } from '../components/lap-ig/LapIgCharts';
+import { AiContentCompass } from '../components/lap-ig/AiContentCompass';
 import {
   CsvUploadModal,
   ManualPostModal,
@@ -35,10 +36,13 @@ export default function LapIgPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Section Tabs
+  const [activeSection, setActiveSection] = useState<'analytics' | 'compass'>('analytics');
+
   // Account & Filter State
   const [selectedAccount, setSelectedAccount] = useState<string>('ALL');
   const [search, setSearch] = useState('');
-  const [monthFilter, setMonthFilter] = useState<string>('ALL');
+  const [monthFilter, setMonthFilter] = useState<string>('LAST_90_DAYS');
   const [formatFilter, setFormatFilter] = useState<IgPostFormat | 'ALL'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<IgPostCategory | 'ALL'>('ALL');
   const [sortBy, setSortBy] = useState<SortBy>('newest');
@@ -82,6 +86,8 @@ export default function LapIgPage() {
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [posts]);
 
+  const currentYear = new Date().getFullYear();
+
   const monthOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of posts) {
@@ -89,6 +95,16 @@ export default function LapIgPage() {
       map.set(p.publishedMonthKey, p.publishedMonthLabel);
     }
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [posts, selectedAccount]);
+
+  const yearOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of posts) {
+      if (selectedAccount !== 'ALL' && p.username !== selectedAccount) continue;
+      const yr = p.publishedMonthKey.slice(0, 4);
+      if (/^\d{4}$/.test(yr)) set.add(yr);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [posts, selectedAccount]);
 
   const categoryOptions = useMemo(() => {
@@ -99,9 +115,26 @@ export default function LapIgPage() {
 
   const filteredPosts = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const nowMs = Date.now();
+    const ninetyDaysAgoMs = nowMs - 90 * 24 * 60 * 60 * 1000;
+
     const list = posts.filter((p) => {
       if (selectedAccount !== 'ALL' && p.username !== selectedAccount) return false;
-      if (monthFilter !== 'ALL' && p.publishedMonthKey !== monthFilter) return false;
+
+      if (monthFilter === 'LAST_90_DAYS') {
+        const t = new Date(p.published_at).getTime();
+        if (Number.isNaN(t) || t < ninetyDaysAgoMs) return false;
+      } else if (monthFilter === 'THIS_YEAR') {
+        if (!p.publishedMonthKey.startsWith(`${currentYear}-`)) return false;
+      } else if (monthFilter === 'LAST_YEAR') {
+        if (!p.publishedMonthKey.startsWith(`${currentYear - 1}-`)) return false;
+      } else if (monthFilter.startsWith('YEAR:')) {
+        const yr = monthFilter.slice(5);
+        if (!p.publishedMonthKey.startsWith(`${yr}-`)) return false;
+      } else if (monthFilter !== 'ALL' && p.publishedMonthKey !== monthFilter) {
+        return false;
+      }
+
       if (formatFilter !== 'ALL' && p.post_type !== formatFilter) return false;
       if (categoryFilter !== 'ALL' && p.category !== categoryFilter) return false;
       if (q) {
@@ -132,7 +165,7 @@ export default function LapIgPage() {
           return new Date(b.published_at).getTime() - new Date(a.published_at).getTime();
       }
     });
-  }, [posts, selectedAccount, monthFilter, formatFilter, categoryFilter, search, sortBy]);
+  }, [posts, selectedAccount, monthFilter, formatFilter, categoryFilter, search, sortBy, currentYear]);
 
   useEffect(() => {
     setPage(1);
@@ -236,6 +269,36 @@ export default function LapIgPage() {
         </div>
       </div>
 
+      {/* Section Tabs (konsisten dengan tab bar Keuangan) */}
+      <div className="flex border-b border-slate-200 overflow-x-auto text-sm">
+        <button
+          type="button"
+          onClick={() => setActiveSection('analytics')}
+          className={`px-4 py-2 font-semibold border-b-2 whitespace-nowrap transition ${
+            activeSection === 'analytics'
+              ? 'border-slate-900 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Performa & Grafik
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('compass')}
+          className={`px-4 py-2 font-semibold border-b-2 whitespace-nowrap transition ${
+            activeSection === 'compass'
+              ? 'border-indigo-600 text-indigo-700'
+              : 'border-transparent text-slate-500 hover:text-indigo-600'
+          }`}
+        >
+          AI Content Compass
+        </button>
+      </div>
+
+      {activeSection === 'compass' ? (
+        <AiContentCompass posts={posts} accounts={accounts} />
+      ) : (
+        <>
       {/* Selector Akun */}
       {accounts.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -330,11 +393,27 @@ export default function LapIgPage() {
             className="py-2 text-xs"
           >
             <option value="ALL">Semua Periode</option>
-            {monthOptions.map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
+            <option value="LAST_90_DAYS">3 Bulan Terakhir (90 Hari)</option>
+            <option value="THIS_YEAR">Tahun Ini ({currentYear})</option>
+            <option value="LAST_YEAR">Tahun Kemarin ({currentYear - 1})</option>
+            {yearOptions.length > 0 && (
+              <optgroup label="Per Tahun">
+                {yearOptions.map((yr) => (
+                  <option key={yr} value={`YEAR:${yr}`}>
+                    Tahun {yr}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {monthOptions.length > 0 && (
+              <optgroup label="Per Bulan">
+                {monthOptions.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </SelectInput>
 
           <SelectInput
@@ -582,6 +661,8 @@ export default function LapIgPage() {
           </div>
         )}
       </Card>
+        </>
+      )}
 
       {/* Modals */}
       <CsvUploadModal

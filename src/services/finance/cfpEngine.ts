@@ -174,8 +174,46 @@ export function calculateFinancialProjections(
   return projections;
 }
 
+export function formatMonthYearShort(dateInput?: string | Date | null): string {
+  const d =
+    dateInput instanceof Date
+      ? dateInput
+      : dateInput
+        ? new Date(dateInput.includes('T') ? dateInput : `${dateInput}T00:00:00`)
+        : new Date();
+  if (Number.isNaN(d.getTime())) return '-';
+  return `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/**
+ * Menghitung estimasi bulan & tahun lunas berdasarkan sisa tenor dan tanggal jatuh tempo.
+ * Jika sudah lunas, mengembalikan label "Lunas <Bulan> <Tahun>".
+ */
+export function estimateDebtPayoffLabel(
+  remainingTenor: number,
+  dueDay: number,
+  status?: string,
+  updatedAt?: string | null,
+  referenceDate: Date = new Date(),
+): string {
+  if (status === 'paid_off' || remainingTenor <= 0) {
+    return `Lunas ${formatMonthYearShort(updatedAt || referenceDate)}`;
+  }
+
+  // Jika hari ini <= tanggal jatuh tempo bulan ini, angsuran bulan ini dihitung sebagai bulan ke-1
+  const currentDay = referenceDate.getDate();
+  const monthOffset = currentDay <= (dueDay || 1) ? remainingTenor - 1 : remainingTenor;
+  const target = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth() + Math.max(0, monthOffset),
+    1,
+  );
+  return `${MONTH_NAMES[target.getMonth()]} ${target.getFullYear()}`;
+}
+
 /**
  * Mesin Analisis Kesehatan Finansial & Kesiapan Investasi (CFP Advisory Engine)
+ * Menggunakan rumus kontinu berbasis rasio finansial (tanpa angka statis).
  */
 export function calculateCFPHealthAnalysis(
   totalBalance: number,
@@ -185,85 +223,64 @@ export function calculateCFPHealthAnalysis(
   totalOutstandingDebt: number,
   activeDebtsCount: number,
 ): FinancialHealthAnalysis {
-  const dsrPercent =
+  const dsrRatio =
     monthlyIncome > 0
-      ? Math.round((monthlyDebtObligation / monthlyIncome) * 100)
+      ? monthlyDebtObligation / monthlyIncome
       : monthlyDebtObligation > 0
-      ? 100
-      : 0;
+        ? 1
+        : 0;
+  const dsrPercent = Math.round(dsrRatio * 100);
 
+  const monthlyBurn = monthlyExpense > 0 ? monthlyExpense : monthlyDebtObligation;
   const emergencyFundMonths =
-    monthlyExpense > 0
-      ? Math.round((totalBalance / monthlyExpense) * 10) / 10
-      : totalBalance > 0
-      ? 12
+    monthlyBurn > 0
+      ? Math.round((totalBalance / monthlyBurn) * 10) / 10
       : 0;
 
   // Savings Rate & Evaluasi Arus Kas
-  // Catatan: Jika pemasukan masih 0 tapi sudah ada pengeluaran, kondisi kas defisit (bukan 0% impas)
   let savingsRatePercent = 0;
+  let surplusRatio = 0;
   if (monthlyIncome > 0) {
-    savingsRatePercent = Math.round(((monthlyIncome - monthlyExpense) / monthlyIncome) * 100);
+    surplusRatio = (monthlyIncome - monthlyExpense) / monthlyIncome;
+    savingsRatePercent = Math.round(surplusRatio * 100);
   } else if (monthlyExpense > 0) {
-    // Pengeluaran ada tapi pemasukan 0 = defisit total
+    surplusRatio = -1;
     savingsRatePercent = -100;
-  } else {
-    // Belum ada transaksi masuk maupun keluar
-    savingsRatePercent = 0;
   }
 
   const netWorth = totalBalance - totalOutstandingDebt;
 
-  // Skor Kesehatan Finansial 0 - 100 (CFP 4-Pillar Scoring)
-  let score = 0;
-
+  // Skor Kesehatan Finansial 0 - 100 (Rumus Kontinu 4 Pilar CFP)
   // Pilar 1: Beban Utang / Debt Service Ratio (Maks 35 Poin)
-  // Catatan: DSR makin kecil makin sehat (ideal CFP < 30%)
-  if (dsrPercent === 0 && activeDebtsCount === 0) score += 35;
-  else if (dsrPercent <= 20) score += 35;
-  else if (dsrPercent <= 30) score += 28;
-  else if (dsrPercent <= 40) score += 18;
-  else if (dsrPercent <= 50) score += 10;
-  else score += 5;
+  // DSR 0% = 35 poin, melandai kontinu hingga 0 poin pada DSR >= 65%
+  const dsrScore =
+    dsrRatio <= 0 && activeDebtsCount === 0
+      ? 35
+      : 35 * Math.max(0, 1 - Math.pow(Math.min(1, dsrRatio / 0.65), 1.15));
 
   // Pilar 2: Ketahanan Dana Darurat (Maks 30 Poin)
-  if (emergencyFundMonths >= 6) score += 30;
-  else if (emergencyFundMonths >= 3) score += 22;
-  else if (emergencyFundMonths >= 1) score += 14;
-  else if (emergencyFundMonths > 0) score += 8;
-  else score += 5;
+  // Target ideal 6 bulan pengeluaran -> 30 poin proporsional
+  const emergencyScore = 30 * Math.min(1, Math.max(0, emergencyFundMonths) / 6);
 
   // Pilar 3: Laju Tabungan / Arus Kas Bulanan (Maks 25 Poin)
-  // Menjamin penambahan pemasukan SELALU menaikkan skor (monotonik non-decreasing)
-  if (savingsRatePercent >= 25) {
-    score += 25; // Tabungan prima (≥ 25%)
-  } else if (savingsRatePercent >= 15) {
-    score += 20; // Standar ideal CFP (15% - 24%)
-  } else if (savingsRatePercent >= 5) {
-    score += 12; // Positif wajar (5% - 14%)
-  } else if (savingsRatePercent >= 0) {
-    // Impas / tipis (0% - 4%)
-    score += monthlyIncome > 0 ? 8 : (monthlyExpense === 0 ? 8 : 0);
-  } else {
-    // Kas defisit (Pengeluaran > Pemasukan):
-    // Apabila user mulai menambah pemasukan, apresiasi pemulihan defisit agar skor terus naik menuju impas
-    if (monthlyIncome >= monthlyExpense * 0.8) {
-      score += 6; // Hampir impas (menutup ≥ 80% pengeluaran)
-    } else if (monthlyIncome >= monthlyExpense * 0.5) {
-      score += 4; // Menutup ≥ 50% pengeluaran
-    } else if (monthlyIncome > 0) {
-      score += 2; // Mulai ada pemasukan
-    } else {
-      score += 0; // Pemasukan 0 tapi ada pengeluaran = 0 poin
-    }
-  }
+  // Surplus >= 30% -> 25 poin; impas (0%) -> 10 poin; defisit (-100%) -> 0 poin
+  const savingsScore =
+    surplusRatio >= 0
+      ? monthlyIncome > 0 || monthlyExpense === 0
+        ? 10 + 15 * Math.min(1, surplusRatio / 0.3)
+        : 0
+      : 10 * Math.max(0, 1 + surplusRatio);
 
-  // Pilar 4: Kekayaan Bersih / Net Worth (Maks 10 Poin)
-  if (netWorth > 0) score += 10;
-  else if (netWorth === 0) score += 5;
-  else score += 0;
+  // Pilar 4: Rasio Kekayaan Bersih / Net Worth Ratio (Maks 10 Poin)
+  // Proporsi aset likuid terhadap total aset + utang
+  const totalExposure = totalBalance + totalOutstandingDebt;
+  const netWorthScore =
+    totalExposure > 0 ? 10 * Math.max(0, totalBalance / totalExposure) : 5;
 
-  score = Math.min(100, Math.max(0, score));
+  const score = Math.min(
+    100,
+    Math.max(0, Math.round(dsrScore + emergencyScore + savingsScore + netWorthScore)),
+  );
 
   let status: FinancialHealthAnalysis['status'] = 'Sehat';
   let statusColor = 'text-blue-700 bg-blue-50 border-blue-200';

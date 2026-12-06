@@ -12,8 +12,6 @@ import type {
   IgPostItem,
   IgPostRaw,
 } from '../types/lapIg';
-import joyoalkesCsvRaw from '../../JoyoalkesDec-31-2025_Nov-18-2026_1731551591701620.csv?raw';
-import cumangituCsvRaw from '../../cumangitu Jan-01-2026_Nov-19-2026_2592818254566874.csv?raw';
 
 const LOCAL_STORAGE_KEY = 'outputlab_lap_ig_posts_v1';
 const DELETED_IDS_KEY = 'outputlab_lap_ig_deleted_v1';
@@ -28,7 +26,7 @@ const HOUR_SLOTS = [
 ];
 
 function getSeedPosts(): IgPostItem[] {
-  return [...parseMetaIgCsv(joyoalkesCsvRaw), ...parseMetaIgCsv(cumangituCsvRaw)];
+  return [];
 }
 
 function getDeletedSet(): Set<string> {
@@ -317,6 +315,14 @@ function getDurationBucket(sec: number): string {
   return '> 60 dtk';
 }
 
+function computeWeightedErr(group: IgPostItem[]): number {
+  const valid = group.filter((p) => p.reach > 0);
+  const sumReach = valid.reduce((s, p) => s + p.reach, 0);
+  if (sumReach <= 0) return 0;
+  const sumInteractions = valid.reduce((s, p) => s + p.totalInteractions, 0);
+  return Number(((sumInteractions / sumReach) * 100).toFixed(2));
+}
+
 export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
   const totalPosts = posts.length;
   const reelCount = posts.filter((p) => p.post_type === 'Reel IG').length;
@@ -336,36 +342,25 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
   const avgReplayRatio =
     totalReach > 0 ? Number((totalViews / totalReach).toFixed(2)) : 0;
 
-  const postsWithReach = posts.filter((p) => p.reach > 0);
-  const avgErrPercent =
-    postsWithReach.length > 0
-      ? Number(
-          (
-            postsWithReach.reduce((s, p) => s + p.errPercent, 0) / postsWithReach.length
-          ).toFixed(2)
-        )
-      : 0;
+  const validReachPosts = posts.filter((p) => p.reach > 0);
+  const validReachSum = validReachPosts.reduce((s, p) => s + p.reach, 0);
+  const validSavesSum = validReachPosts.reduce((s, p) => s + p.saves, 0);
+  const validSharesSum = validReachPosts.reduce((s, p) => s + p.shares, 0);
+
+  const avgErrPercent = computeWeightedErr(posts);
   const avgSaveRate =
-    postsWithReach.length > 0
-      ? Number(
-          (
-            postsWithReach.reduce((s, p) => s + p.saveRate, 0) / postsWithReach.length
-          ).toFixed(2)
-        )
+    validReachSum > 0
+      ? Number(((validSavesSum / validReachSum) * 100).toFixed(2))
       : 0;
   const avgViralityRate =
-    postsWithReach.length > 0
-      ? Number(
-          (
-            postsWithReach.reduce((s, p) => s + p.viralityRate, 0) / postsWithReach.length
-          ).toFixed(2)
-        )
+    validReachSum > 0
+      ? Number(((validSharesSum / validReachSum) * 100).toFixed(2))
       : 0;
 
-  // 1. Tren Bulanan
+  // 1. Tren Bulanan (ERR berbobot hanya dari post yang memiliki Reach > 0)
   const monthMap = new Map<
     string,
-    { monthKey: string; month: string; views: number; reach: number; errSum: number; errCount: number; posts: number }
+    { monthKey: string; month: string; views: number; reach: number; validReach: number; validInteractions: number; posts: number }
   >();
   for (const p of posts) {
     const cur = monthMap.get(p.publishedMonthKey) ?? {
@@ -373,17 +368,17 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
       month: p.publishedMonthLabel,
       views: 0,
       reach: 0,
-      errSum: 0,
-      errCount: 0,
+      validReach: 0,
+      validInteractions: 0,
       posts: 0,
     };
     cur.views += p.views;
     cur.reach += p.reach;
-    cur.posts += 1;
     if (p.reach > 0) {
-      cur.errSum += p.errPercent;
-      cur.errCount += 1;
+      cur.validReach += p.reach;
+      cur.validInteractions += p.totalInteractions;
     }
+    cur.posts += 1;
     monthMap.set(p.publishedMonthKey, cur);
   }
   const monthlyTrend = Array.from(monthMap.values())
@@ -393,7 +388,10 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
       month: m.month,
       views: m.views,
       reach: m.reach,
-      errPercent: m.errCount > 0 ? Number((m.errSum / m.errCount).toFixed(2)) : 0,
+      errPercent:
+        m.validReach > 0
+          ? Number(((m.validInteractions / m.validReach) * 100).toFixed(2))
+          : 0,
       posts: m.posts,
     }));
 
@@ -405,19 +403,12 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
       const count = group.length;
       const sumViews = group.reduce((s, p) => s + p.views, 0);
       const sumReach = group.reduce((s, p) => s + p.reach, 0);
-      const withReach = group.filter((p) => p.reach > 0);
-      const avgErr =
-        withReach.length > 0
-          ? Number(
-              (withReach.reduce((s, p) => s + p.errPercent, 0) / withReach.length).toFixed(2)
-            )
-          : 0;
       return {
         format,
         count,
         avgViews: count > 0 ? Math.round(sumViews / count) : 0,
         avgReach: count > 0 ? Math.round(sumReach / count) : 0,
-        avgErrPercent: avgErr,
+        avgErrPercent: computeWeightedErr(group),
         totalViews: sumViews,
       };
     })
@@ -433,18 +424,12 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
   const categoryPerformance = Array.from(catMap.entries())
     .map(([category, group]) => {
       const count = group.length;
-      const withReach = group.filter((p) => p.reach > 0);
       return {
         category,
         count,
         avgViews: Math.round(group.reduce((s, p) => s + p.views, 0) / count),
         avgReach: Math.round(group.reduce((s, p) => s + p.reach, 0) / count),
-        avgErrPercent:
-          withReach.length > 0
-            ? Number(
-                (withReach.reduce((s, p) => s + p.errPercent, 0) / withReach.length).toFixed(2)
-              )
-            : 0,
+        avgErrPercent: computeWeightedErr(group),
       };
     })
     .sort((a, b) => b.avgViews - a.avgViews);
@@ -479,7 +464,6 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
   const durationPerformance = buckets
     .map((bucket) => {
       const group = reels.filter((p) => getDurationBucket(p.duration_sec) === bucket);
-      const withReach = group.filter((p) => p.reach > 0);
       return {
         bucket,
         count: group.length,
@@ -487,12 +471,7 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
           group.length > 0
             ? Math.round(group.reduce((s, p) => s + p.views, 0) / group.length)
             : 0,
-        avgErrPercent:
-          withReach.length > 0
-            ? Number(
-                (withReach.reduce((s, p) => s + p.errPercent, 0) / withReach.length).toFixed(2)
-              )
-            : 0,
+        avgErrPercent: computeWeightedErr(group),
       };
     })
     .filter((d) => d.count > 0);

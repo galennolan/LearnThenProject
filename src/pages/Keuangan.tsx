@@ -59,6 +59,7 @@ export default function KeuanganPage() {
   const [showIncomeModal, setShowIncomeModal] = useState(false);
   const [showAccModal, setShowAccModal] = useState(false);
   const [showDebtModal, setShowDebtModal] = useState(false);
+  const [editingDebt, setEditingDebt] = useState<Debt | null>(null);
   const [payingDebt, setPayingDebt] = useState<Debt | null>(null);
 
   // Pre-filled data for copying transactions
@@ -296,7 +297,15 @@ export default function KeuanganPage() {
       {activeTab === 'debts' && (
         <FinanceDebtsTab
           debts={debts}
-          onOpenAddDebt={() => setShowDebtModal(true)}
+          transactions={transactions}
+          onOpenAddDebt={() => {
+            setEditingDebt(null);
+            setShowDebtModal(true);
+          }}
+          onEditDebt={(debt) => {
+            setEditingDebt(debt);
+            setShowDebtModal(true);
+          }}
           onPayDebt={(debt) => setPayingDebt(debt)}
           onDeleteDebt={(debt) =>
             setDeletingItem({
@@ -337,7 +346,11 @@ export default function KeuanganPage() {
 
       <DebtModal
         isOpen={showDebtModal}
-        onClose={() => setShowDebtModal(false)}
+        editingDebt={editingDebt}
+        onClose={() => {
+          setShowDebtModal(false);
+          setEditingDebt(null);
+        }}
         onSuccess={loadData}
       />
 

@@ -1,6 +1,6 @@
 import type { FinanceSummary, Account, Debt, Transaction } from '../../types/finance';
 import { ACCOUNT_TYPE_LABELS } from '../../types/finance';
-import { formatRupiah } from '../../services/finance';
+import { formatRupiah, estimateDebtPayoffLabel } from '../../services/finance';
 import { formatJakarta } from '../../lib/time';
 import { Card, EmptyState } from '../ui';
 
@@ -193,7 +193,8 @@ export function FinanceDashboardTab({
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-slate-800 truncate">{d.creditor_name}</p>
                     <p className="text-[10px] text-slate-500">
-                      Jatuh tempo: Tgl {d.due_day} • Sisa {d.remaining_tenor} bln
+                      Jatuh tempo: Tgl {d.due_day} • Sisa {d.remaining_tenor} bln (Lunas{' '}
+                      {estimateDebtPayoffLabel(d.remaining_tenor, d.due_day, d.status, d.updated_at)})
                     </p>
                   </div>
                   <div className="text-right shrink-0">
