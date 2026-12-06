@@ -1,6 +1,7 @@
 import type { Debt } from '../../types/finance';
 import { DEBT_TYPE_LABELS } from '../../types/finance';
 import { formatRupiah } from '../../services/finance';
+import { formatEstimatedPayoffMonthYear } from '../../lib/time';
 import { Badge, Button, Card, EmptyState } from '../ui';
 
 interface FinanceDebtsTabProps {
@@ -47,6 +48,8 @@ export function FinanceDebtsTab({
                     ),
                   )
                 : 100;
+            const remainingPercent = Math.max(0, 100 - paidOffPercent);
+            const payoffLabel = formatEstimatedPayoffMonthYear(d.remaining_tenor, d.status);
 
             return (
               <Card key={d.id} className="space-y-3">
@@ -64,7 +67,11 @@ export function FinanceDebtsTab({
                       )}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Jatuh tempo setiap tanggal <strong>{d.due_day}</strong> • Sisa tenor: {d.remaining_tenor} bln
+                      Jatuh tempo setiap tanggal <strong>{d.due_day}</strong> • Sisa tenor:{' '}
+                      <strong>{d.remaining_tenor} bln</strong>{' '}
+                      <span className="text-slate-600">
+                        ({d.status === 'paid_off' || d.remaining_tenor <= 0 ? 'Sudah Lunas' : `Lunas ${payoffLabel}`})
+                      </span>
                     </p>
                   </div>
 
@@ -88,12 +95,19 @@ export function FinanceDebtsTab({
                 </div>
 
                 {/* Progress Bar Pelunasan */}
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500">
-                      Sisa Pokok: <strong>{formatRupiah(d.outstanding_principal)}</strong>
+                      Sisa Pokok: <strong className="tabular-nums">{formatRupiah(d.outstanding_principal)}</strong>
                     </span>
-                    <span className="font-bold text-indigo-600">{paidOffPercent}% Lunas</span>
+                    <div className="flex items-center gap-2 tabular-nums">
+                      <span className="font-bold text-indigo-600">{paidOffPercent}% Lunas</span>
+                      {remainingPercent > 0 && (
+                        <span className="text-slate-500">
+                          • <strong className="text-slate-700">{remainingPercent}%</strong> lagi menuju lunas
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                     <div
@@ -106,15 +120,22 @@ export function FinanceDebtsTab({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-xs">
                   <div>
                     <span className="text-slate-400 block text-[10px]">Pinjaman Awal</span>
-                    <span className="font-semibold text-slate-700">{formatRupiah(d.principal_amount)}</span>
+                    <span className="font-semibold tabular-nums text-slate-700">{formatRupiah(d.principal_amount)}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px]">Cicilan / Bulan</span>
-                    <span className="font-semibold text-rose-600">{formatRupiah(d.monthly_installment)}</span>
+                    <span className="font-semibold tabular-nums text-rose-600">{formatRupiah(d.monthly_installment)}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px]">Sisa Tenor</span>
-                    <span className="font-semibold text-slate-700">{d.remaining_tenor} Bulan</span>
+                    <span className="font-semibold text-slate-700">
+                      {d.remaining_tenor} Bulan
+                      {d.status !== 'paid_off' && d.remaining_tenor > 0 && (
+                        <span className="block text-[11px] font-normal text-indigo-700">
+                          Lunas {payoffLabel}
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px]">Catatan</span>

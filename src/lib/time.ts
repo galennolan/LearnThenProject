@@ -21,6 +21,24 @@ export function todayJakartaISO(): string {
   return parts; // YYYY-MM-DD
 }
 
+/** Estimasi bulan & tahun pelunasan berdasarkan sisa tenor (bulan) dari tanggal Jakarta saat ini. */
+export function formatEstimatedPayoffMonthYear(
+  remainingTenor: number,
+  status?: string
+): string {
+  if (status === 'paid_off' || remainingTenor <= 0) {
+    return 'Sudah Lunas';
+  }
+  const [yStr, mStr] = todayJakartaISO().split('-');
+  const year = Number(yStr) || new Date().getFullYear();
+  const monthIdx = (Number(mStr) || 1) - 1;
+  const target = new Date(year, monthIdx + remainingTenor, 1);
+  return new Intl.DateTimeFormat('id-ID', {
+    month: 'long',
+    year: 'numeric',
+  }).format(target);
+}
+
 export function isValidUrl(value: string): boolean {
   try {
     const u = new URL(value);
