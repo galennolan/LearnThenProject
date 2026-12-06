@@ -186,21 +186,35 @@ export function FinanceDashboardTab({
           ) : (
             <div className="space-y-2.5">
               {summary.upcomingDebts.slice(0, 4).map((d) => {
-                const paidOffPercent =
-                  d.principal_amount > 0
+                const isPaidOff = d.status === 'paid_off' || d.outstanding_principal <= 0;
+                const effectiveMonths = isPaidOff
+                  ? 0
+                  : d.remaining_tenor > 0
+                    ? d.remaining_tenor
+                    : d.monthly_installment > 0
+                      ? Math.ceil(d.outstanding_principal / d.monthly_installment)
+                      : 0;
+                const paidOffPercent = isPaidOff
+                  ? 100
+                  : d.principal_amount > 0
                     ? Math.min(
-                        100,
+                        99,
                         Math.max(
                           0,
-                          Math.round(
+                          Math.floor(
                             ((d.principal_amount - d.outstanding_principal) / d.principal_amount) *
                               100,
                           ),
                         ),
                       )
-                    : 100;
+                    : 0;
                 const remainingPercent = Math.max(0, 100 - paidOffPercent);
-                const payoffLabel = formatEstimatedPayoffMonthYear(d.remaining_tenor, d.status);
+                const payoffLabel = formatEstimatedPayoffMonthYear(
+                  d.remaining_tenor,
+                  d.status,
+                  d.outstanding_principal,
+                  d.monthly_installment,
+                );
 
                 return (
                   <div
@@ -211,8 +225,8 @@ export function FinanceDashboardTab({
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-slate-800 truncate">{d.creditor_name}</p>
                         <p className="text-[11px] text-slate-500">
-                          Jatuh tempo: Tgl {d.due_day} • Sisa {d.remaining_tenor} bln (Lunas{' '}
-                          {payoffLabel})
+                          Tgl {d.due_day} • Sisa {effectiveMonths} bln
+                          {!isPaidOff && ` · Lunas ${payoffLabel}`}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
@@ -231,7 +245,7 @@ export function FinanceDashboardTab({
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[10px] tabular-nums text-slate-500">
                         <span className="font-semibold text-indigo-600">{paidOffPercent}% lunas</span>
-                        <span>{remainingPercent}% lagi menuju lunas</span>
+                        {!isPaidOff && <span>{remainingPercent}% lagi menuju lunas</span>}
                       </div>
                       <div className="w-full bg-slate-200/70 rounded-full h-1.5 overflow-hidden">
                         <div
