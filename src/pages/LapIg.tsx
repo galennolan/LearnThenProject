@@ -11,7 +11,6 @@ import type { IgPostCategory, IgPostFormat, IgPostItem } from '../types/lapIg';
 import { useToast } from '../hooks/useToast';
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, SecondaryButton, SelectInput, TextInput } from '../components/ui';
 import { LapIgCharts } from '../components/lap-ig/LapIgCharts';
-import { LapIgRecommendations } from '../components/lap-ig/LapIgRecommendations';
 import {
   CsvUploadModal,
   ManualPostModal,
@@ -197,9 +196,6 @@ export default function LapIgPage() {
   if (loading) return <Loading text="Memuat laporan analitik Instagram..." />;
   if (error) return <ErrorState message={error} onRetry={load} />;
 
-  const accountLabel =
-    selectedAccount === 'ALL' ? 'Semua Akun' : `@${selectedAccount}`;
-
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       {/* 1. Header Laporan */}
@@ -210,7 +206,7 @@ export default function LapIgPage() {
             <Badge>Analitik IG</Badge>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Analisis konten Meta Business Suite beserta rekomendasi ide & jadwal ke depan.
+            Dashboard analitik performa konten Instagram dari ekspor Meta Business Suite.
           </p>
         </div>
 
@@ -389,12 +385,6 @@ export default function LapIgPage() {
         onSelectHashtag={(tag) =>
           setSearch((prev) => (prev.toLowerCase() === tag.toLowerCase() ? '' : tag))
         }
-      />
-
-      {/* 4b. Rekomendasi Konten Ke Depan */}
-      <LapIgRecommendations
-        recommendations={analytics.recommendations}
-        accountLabel={accountLabel}
       />
 
       {/* 5. Daftar Konten */}

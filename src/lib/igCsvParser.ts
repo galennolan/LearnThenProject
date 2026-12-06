@@ -180,37 +180,50 @@ export function extractHookTitle(description: string, fallbackType: IgPostFormat
 }
 
 export function classifyIgCategory(description: string, username: string): IgPostCategory {
-  const text = `${description} ${username}`.toLowerCase();
+  const text = (description || '').toLowerCase();
+  const user = (username || '').toLowerCase();
 
-  if (
-    /(testimoni|review|pelanggan|customer|wa dari|order|terima kasih|puas|kasus|studi kasus|berhasil)/.test(
-      text
-    )
-  ) {
+  if (/\b(testimoni|review|pelanggan|customer|wa dari|terima kasih|puas|studi kasus)\b/.test(text)) {
     return 'Testimoni & Studi Kasus';
   }
-  if (/(sewa|promo|diskon|gratis|siap kirim|jemput|order|pesan|wa|hubungi|ready|stok|harga)/.test(text)) {
-    return 'Promo & Layanan';
+  if (/\b(acara|event|seminar|workshop|digination|creative content class|kolaborasi)\b/.test(text)) {
+    return 'Event & Kolaborasi';
   }
   if (
-    /(kursi roda|bed crank|bed pasien|alkes|alat kesehatan|oksigen|tabung|nebulizer|tensimeter|joyoalkes|hospital|medis)/.test(
-      text
-    )
-  ) {
-    return 'Alat Kesehatan & Sewa';
-  }
-  if (/(cara|tips|tutorial|langkah|panduan|ketahui|wajib tahu|hindari|jangan|trik|setup)/.test(text)) {
-    return 'Tutorial & Tips';
-  }
-  if (
-    /(ai|llm|rag|sintetis|synthetic|lidar|yolo|cnn|nerf|model|coding|programming|python|data|machine learning|deep learning|agent|prompt|gpu|transformer)/.test(
+    /\b(ai|llm|lm|rag|sintetis|datasintetis|synthetic|syntheticdata|lidar|yolo|cnn|nerf|vit|jepa|vision language|attention|softmax|transformer|bert|lora|qlora|kv cache|embedding|retrieval|reranking|augmentation|generation|fine tune|fine-tune|finetune|tokenizer|data collator|cross validation|hyperparameter|training loop|early stopping|neural network|gradient descent|gradient vector|gradient|derivative|turunan|chain rule|matrix|vector|dot product|cost function|loss|small language model|low-resource language|model|coding|programming|python|machine learning|deep learning|agent|prompt|gpu|computer vision|autonomous|mcp|api|dataset|token|inference|quantization|benchmark|eval|vlm)\b/.test(
       text
     )
   ) {
     return 'Edukasi AI & Tech';
   }
-  if (/(kenapa|pentingnya|tantangan|opini|menurut|kenyataannya|fakta|perbandingan|vs|lebih tepat)/.test(text)) {
+  if (
+    /\b(promo|diskon|gratis|siap kirim|jemput|antar|hubungi|ready|stok|harga|tarif|pesan)\b/.test(
+      text
+    ) ||
+    (/\b(sewa|order)\b/.test(text) && user.includes('joyoalkes'))
+  ) {
+    return 'Promo & Layanan';
+  }
+  if (
+    /\b(kursi roda|bed crank|bed pasien|alkes|alat kesehatan|oksigen|tabung|nebulizer|tensimeter|hospital|medis|pasien)\b/.test(
+      text
+    ) ||
+    user.includes('joyoalkes')
+  ) {
+    return 'Alat Kesehatan & Sewa';
+  }
+  if (/\b(cara|tips|tutorial|langkah|panduan|ketahui|wajib tahu|hindari|trik|setup)\b/.test(text)) {
+    return 'Tutorial & Tips';
+  }
+  if (
+    /\b(kenapa|pentingnya|tantangan|opini|menurut|kenyataannya|fakta|perbandingan|vs|lebih tepat|angka)\b/.test(
+      text
+    )
+  ) {
     return 'Insight & Opini';
+  }
+  if (user.includes('cumangitu')) {
+    return 'Edukasi AI & Tech';
   }
   return 'Lainnya';
 }

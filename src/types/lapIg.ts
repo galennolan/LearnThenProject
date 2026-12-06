@@ -6,6 +6,7 @@ export type IgPostCategory =
   | 'Tutorial & Tips'
   | 'Promo & Layanan'
   | 'Testimoni & Studi Kasus'
+  | 'Event & Kolaborasi'
   | 'Insight & Opini'
   | 'Lainnya';
 
@@ -48,17 +49,6 @@ export interface IgPostItem extends IgPostRaw {
   publishedMonthLabel: string; // e.g. "Nov 2026"
   publishedWibDay: string; // Senin..Minggu
   publishedWibHour: number; // 0..23
-}
-
-export interface IgRecommendationItem {
-  id: string;
-  priority: 'Tinggi' | 'Sedang' | 'Peluang';
-  focusArea: string;
-  title: string;
-  rationale: string;
-  actionPlan: string;
-  suggestedFormat?: string;
-  suggestedTiming?: string;
 }
 
 export interface IgAnalyticsSummary {
@@ -128,5 +118,4 @@ export interface IgAnalyticsSummary {
   bestDay: { day: string; avgViews: number } | null;
   bestHourSlot: { slot: string; avgViews: number } | null;
   bestDuration: { bucket: string; avgViews: number } | null;
-  recommendations: IgRecommendationItem[];
 }

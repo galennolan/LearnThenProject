@@ -1,7 +1,6 @@
 import { supabase } from '../lib/supabaseClient';
 import {
   enrichIgPost,
-  formatDotNumber,
   formatIsoToPacificPublishTime,
   normalizePermalink,
   parseMetaIgCsv,
@@ -12,7 +11,6 @@ import type {
   IgPostFormat,
   IgPostItem,
   IgPostRaw,
-  IgRecommendationItem,
 } from '../types/lapIg';
 import joyoalkesCsvRaw from '../../JoyoalkesDec-31-2025_Nov-18-2026_1731551591701620.csv?raw';
 import cumangituCsvRaw from '../../cumangitu Jan-01-2026_Nov-19-2026_2592818254566874.csv?raw';
@@ -319,93 +317,6 @@ function getDurationBucket(sec: number): string {
   return '> 60 dtk';
 }
 
-function generateIgRecommendations(
-  posts: IgPostItem[],
-  summary: Omit<IgAnalyticsSummary, 'recommendations'>
-): IgRecommendationItem[] {
-  if (posts.length === 0) return [];
-
-  const recs: IgRecommendationItem[] = [];
-  const topPosts = [...posts].sort((a, b) => b.views - a.views);
-  const topPost = topPosts[0];
-  const topHashtagsList = summary.topHashtags.slice(0, 3).map((h) => h.tag).join(' ');
-
-  // 1. Format & Durasi Reels Optimal
-  if (summary.bestFormat) {
-    const durText =
-      summary.bestFormat.format === 'Reel IG' && summary.bestDuration
-        ? ` dengan durasi ${summary.bestDuration.bucket} (rata-rata ${formatDotNumber(summary.bestDuration.avgViews)} tayangan)`
-        : '';
-
-    recs.push({
-      id: 'rec-format',
-      priority: 'Tinggi',
-      focusArea: 'Format & Durasi',
-      title: `Prioritaskan produksi ${summary.bestFormat.format}${summary.bestDuration && summary.bestFormat.format === 'Reel IG' ? ` (${summary.bestDuration.bucket})` : ''}`,
-      rationale: `Format ${summary.bestFormat.format} mencatat rata-rata tertinggi sebesar ${formatDotNumber(summary.bestFormat.avgViews)} tayangan per konten dengan ERR ${summary.bestFormat.avgErrPercent}%.`,
-      actionPlan: `Jadikan ${summary.bestFormat.format}${durText} sebagai tulang punggung 60–70% kalender konten bulan depan. Gunakan hook kuat pada 3 detik pertama seperti pola di "${topPost.title.slice(0, 55)}...".`,
-      suggestedFormat:
-        summary.bestFormat.format === 'Reel IG' && summary.bestDuration
-          ? `${summary.bestFormat.format} · ${summary.bestDuration.bucket}`
-          : summary.bestFormat.format,
-    });
-  }
-
-  // 2. Topik / Content Pillar yang Perlu Diperbanyak
-  if (summary.bestCategory) {
-    const highErrCategory = [...summary.categoryPerformance]
-      .filter((c) => c.count >= 2)
-      .sort((a, b) => b.avgErrPercent - a.avgErrPercent)[0];
-
-    const secondPillar =
-      highErrCategory && highErrCategory.category !== summary.bestCategory.category
-        ? highErrCategory
-        : null;
-
-    recs.push({
-      id: 'rec-pillar',
-      priority: 'Tinggi',
-      focusArea: 'Content Pillar',
-      title: `Buat seri lanjutan topik "${summary.bestCategory.category}"`,
-      rationale: `Topik "${summary.bestCategory.category}" menghasilkan rata-rata ${formatDotNumber(summary.bestCategory.avgViews)} tayangan.${secondPillar ? ` Sementara "${secondPillar.category}" unggul dari sisi interaksi (ERR ${secondPillar.avgErrPercent}%).` : ''}`,
-      actionPlan: `Rencanakan minimal 2–3 konten seri/part lanjutan dari topik "${summary.bestCategory.category}" (studi kasus nyata, perbandingan, atau tanya-jawab audiens).${topHashtagsList ? ` Sertakan hashtag efektif: ${topHashtagsList}.` : ''}`,
-    });
-  }
-
-  // 3. Jadwal Tayang Optimal (WIB)
-  if (summary.bestDay && summary.bestHourSlot) {
-    recs.push({
-      id: 'rec-timing',
-      priority: 'Sedang',
-      focusArea: 'Jadwal Upload (WIB)',
-      title: `Jadwalkan unggahan utama di hari ${summary.bestDay.day} pukul ${summary.bestHourSlot.slot} WIB`,
-      rationale: `Berdasarkan konversi waktu tayang ke WIB, hari ${summary.bestDay.day} mencatat rata-rata ${formatDotNumber(summary.bestDay.avgViews)} tayangan, dan slot jam ${summary.bestHourSlot.slot} WIB memiliki rata-rata ${formatDotNumber(summary.bestHourSlot.avgViews)} tayangan.`,
-      actionPlan: `Kunci slot ${summary.bestDay.day} pukul ${summary.bestHourSlot.slot} WIB untuk konten unggulan mingguan agar mendapatkan dorongan distribusi awal (early velocity) yang lebih baik.`,
-      suggestedTiming: `${summary.bestDay.day} · ${summary.bestHourSlot.slot} WIB`,
-    });
-  }
-
-  // 4. Optimasi Save, Share & Follow Conversion
-  const lowSaveRate = summary.avgSaveRate < 1.5;
-  const lowVirality = summary.avgViralityRate < 0.8;
-  if (lowSaveRate || lowVirality) {
-    recs.push({
-      id: 'rec-cta',
-      priority: 'Peluang',
-      focusArea: 'Retensi & Konversi',
-      title: lowSaveRate
-        ? 'Tingkatkan Save Rate lewat konten checklist & panduan praktis'
-        : 'Dorong Virality Rate dengan konten perbandingan & opini tegas',
-      rationale: `Save Rate saat ini rata-rata ${summary.avgSaveRate}% dan Virality (Share) Rate ${summary.avgViralityRate}% dari total jangkauan. Total konversi follow baru baru mencapai ${formatDotNumber(summary.totalFollows)} akun.`,
-      actionPlan: lowSaveRate
-        ? 'Sisipkan ringkasan poin langkah demi langkah atau Carousel ringkas + CTA eksplisit ("Simpan agar tidak lupa") di akhir slide/video.'
-        : 'Buat format "Perbandingan / Mitos vs Fakta" yang relevan dengan audiens inti dan tutup dengan CTA ajakan membagikan ke rekan/keluarga.',
-    });
-  }
-
-  return recs;
-}
-
 export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
   const totalPosts = posts.length;
   const reelCount = posts.filter((p) => p.post_type === 'Reel IG').length;
@@ -663,6 +574,5 @@ export function computeIgAnalytics(posts: IgPostItem[]): IgAnalyticsSummary {
 
   return {
     ...baseSummary,
-    recommendations: generateIgRecommendations(posts, baseSummary),
   };
 }
