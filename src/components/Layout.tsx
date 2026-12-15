@@ -38,6 +38,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <NavLink to="/lap-ig" className={linkCls}>
               Lap. IG
             </NavLink>
+            <NavLink to="/naskah" className={linkCls}>
+              Naskah
+            </NavLink>
           </nav>
         </div>
       </header>

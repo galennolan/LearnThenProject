@@ -1,0 +1,606 @@
+import { useEffect, useMemo, useState } from 'react';
+import { formatDotNumber } from '../lib/igCsvParser';
+import { isValidUrl, todayJakartaISO } from '../lib/time';
+import { listIgPosts } from '../services/lapIg';
+import {
+  createContentScript,
+  deleteContentScript,
+  findMatchingIgPost,
+  listContentScripts,
+  updateContentScript,
+} from '../services/scripts';
+import type { IgPostItem } from '../types/lapIg';
+import type { ContentScript, ContentScriptInput, ScriptStatus } from '../types/scripts';
+import { SCRIPT_STATUS_LABELS } from '../types/scripts';
+import { useToast } from '../hooks/useToast';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Loading,
+  SecondaryButton,
+  SelectInput,
+  TextInput,
+} from '../components/ui';
+import { ScriptModal } from '../components/scripts/ScriptModal';
+
+const STATUS_BADGE_CLS: Record<ScriptStatus, string> = {
+  draft: 'bg-slate-100 text-slate-700 border-slate-200',
+  ready_shoot: 'bg-amber-50 text-amber-800 border-amber-200',
+  shot: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  published: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+};
+
+function formatShootDate(dateStr: string | null): string {
+  if (!dateStr) return 'Belum dijadwalkan';
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(d);
+}
+
+export default function NaskahPage() {
+  const { push } = useToast();
+  const [scripts, setScripts] = useState<ContentScript[]>([]);
+  const [igPosts, setIgPosts] = useState<IgPostItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ScriptStatus | 'ALL'>('ALL');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
+
+  // Modals
+  const [showModal, setShowModal] = useState(false);
+  const [editingScript, setEditingScript] = useState<ContentScript | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const todayIso = todayJakartaISO();
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [scriptData, igData] = await Promise.all([
+        listContentScripts(),
+        listIgPosts(),
+      ]);
+      setScripts(scriptData);
+      setIgPosts(igData);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal memuat naskah.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const enrichedScripts = useMemo(() => {
+    return scripts.map((s) => ({
+      script: s,
+      igPost: findMatchingIgPost(s, igPosts),
+    }));
+  }, [scripts, igPosts]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enrichedScripts.filter(({ script }) => {
+      if (statusFilter !== 'ALL' && script.status !== statusFilter) return false;
+      if (q) {
+        const hay = `${script.title} ${script.hook || ''} ${script.script_body} ${
+          script.target_account || ''
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [enrichedScripts, search, statusFilter]);
+
+  const kpi = useMemo(() => {
+    const total = scripts.length;
+    const readyToShoot = scripts.filter((s) => s.status === 'ready_shoot').length;
+    const published = scripts.filter((s) => s.status === 'published').length;
+    const totalIgViews = enrichedScripts.reduce(
+      (sum, item) => sum + (item.igPost?.views || 0),
+      0
+    );
+    const syncedCount = enrichedScripts.filter((item) => Boolean(item.igPost)).length;
+    return { total, readyToShoot, published, totalIgViews, syncedCount };
+  }, [scripts, enrichedScripts]);
+
+  const handleSave = async (input: ContentScriptInput, editingId?: string) => {
+    if (editingId) {
+      const updated = await updateContentScript(editingId, input);
+      setScripts((prev) => prev.map((s) => (s.id === editingId ? updated : s)));
+      push('Naskah berhasil diperbarui.');
+    } else {
+      const created = await createContentScript(input);
+      setScripts((prev) => [created, ...prev]);
+      push('Naskah baru berhasil disimpan.');
+    }
+  };
+
+  const handleSyncIg = async () => {
+    setSyncing(true);
+    try {
+      const latestIg = await listIgPosts();
+      setIgPosts(latestIg);
+      let linked = 0;
+      const updatedList = [...scripts];
+
+      for (let i = 0; i < updatedList.length; i++) {
+        const s = updatedList[i];
+        const match = findMatchingIgPost(s, latestIg);
+        if (match && (!s.ig_post_id || s.ig_post_id !== match.post_id)) {
+          const saved = await updateContentScript(s.id, {
+            title: s.title,
+            target_account: s.target_account,
+            hook: s.hook,
+            script_body: s.script_body,
+            cta: s.cta,
+            shoot_date: s.shoot_date,
+            status: s.status === 'draft' || s.status === 'ready_shoot' ? 'published' : s.status,
+            tiktok_url: s.tiktok_url,
+            tiktok_views: s.tiktok_views,
+            ig_permalink: s.ig_permalink || match.permalink,
+            ig_post_id: match.post_id,
+            notes: s.notes,
+          });
+          updatedList[i] = saved;
+          linked++;
+        }
+      }
+
+      setScripts(updatedList);
+      push(
+        linked > 0
+          ? `Sinkronisasi selesai: ${linked} naskah terhubung ke Laporan IG.`
+          : 'Data Laporan IG diperbarui.'
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deletingId) return;
+    setDeleting(true);
+    try {
+      await deleteContentScript(deletingId);
+      setScripts((prev) => prev.filter((s) => s.id !== deletingId));
+      setDeletingId(null);
+      push('Naskah dihapus.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleCopyScript = (script: ContentScript) => {
+    const parts = [script.title];
+    if (script.hook) parts.push(`Hook:\n${script.hook}`);
+    if (script.script_body) parts.push(`Naskah:\n${script.script_body}`);
+    if (script.cta) parts.push(`CTA:\n${script.cta}`);
+    navigator.clipboard.writeText(parts.join('\n\n')).then(() => {
+      setCopiedId(script.id);
+      setTimeout(() => setCopiedId((prev) => (prev === script.id ? null : prev)), 1500);
+    });
+  };
+
+  if (loading) return <Loading text="Memuat naskah & jadwal shooting..." />;
+  if (error) return <ErrorState message={error} onRetry={load} />;
+
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900">Naskah & Jadwal Shooting</h1>
+            <Badge>TikTok & IG</Badge>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Kelola naskah TikTok, tanggal shooting, link postingan, dan sinkronisasi views dari Laporan IG.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <SecondaryButton
+            type="button"
+            onClick={handleSyncIg}
+            disabled={syncing}
+            className="text-xs py-2 px-3.5"
+          >
+            {syncing ? 'Menyinkronkan...' : 'Sinkronkan Lap. IG'}
+          </SecondaryButton>
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingScript(null);
+              setShowModal(true);
+            }}
+            className="text-xs py-2 px-3.5"
+          >
+            + Naskah Baru
+          </Button>
+        </div>
+      </div>
+
+      {/* 4 KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card className="p-4 space-y-1">
+          <span className="text-[11px] font-medium text-slate-500">Total Naskah</span>
+          <p className="text-2xl font-bold tabular-nums text-slate-900">
+            {formatDotNumber(kpi.total)}
+          </p>
+          <span className="text-[11px] text-slate-500">
+            {kpi.syncedCount} terhubung ke Lap. IG
+          </span>
+        </Card>
+
+        <Card className="p-4 space-y-1">
+          <span className="text-[11px] font-medium text-slate-500">Siap Shooting</span>
+          <p className="text-2xl font-bold tabular-nums text-amber-700">
+            {formatDotNumber(kpi.readyToShoot)}
+          </p>
+          <span className="text-[11px] text-slate-500">Menunggu produksi</span>
+        </Card>
+
+        <Card className="p-4 space-y-1">
+          <span className="text-[11px] font-medium text-slate-500">Sudah Tayang</span>
+          <p className="text-2xl font-bold tabular-nums text-emerald-700">
+            {formatDotNumber(kpi.published)}
+          </p>
+          <span className="text-[11px] text-slate-500">Konten dipublikasikan</span>
+        </Card>
+
+        <Card className="p-4 space-y-1">
+          <span className="text-[11px] font-medium text-slate-500">Views IG Tersinkron</span>
+          <p className="text-2xl font-bold tabular-nums text-indigo-600">
+            {formatDotNumber(kpi.totalIgViews)}
+          </p>
+          <span className="text-[11px] text-slate-500">Akumulasi dari Lap. IG</span>
+        </Card>
+      </div>
+
+      {/* Filter & View Bar */}
+      <Card className="p-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-1 flex-col sm:flex-row gap-2">
+            <div className="flex-1 sm:max-w-xs">
+              <TextInput
+                placeholder="Cari judul, hook, atau isi naskah..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="py-2 text-xs"
+              />
+            </div>
+            <SelectInput
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as ScriptStatus | 'ALL')}
+              className="py-2 text-xs sm:w-44"
+            >
+              <option value="ALL">Semua Status</option>
+              {Object.entries(SCRIPT_STATUS_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </SelectInput>
+          </div>
+
+          <div className="inline-flex self-end sm:self-auto rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`rounded-md px-3 py-1.5 transition ${
+                viewMode === 'cards' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              Kartu
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`rounded-md px-3 py-1.5 transition ${
+                viewMode === 'table' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              Tabel Ringkas
+            </button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Content */}
+      {filtered.length === 0 ? (
+        <EmptyState
+          title={search || statusFilter !== 'ALL' ? 'Naskah tidak ditemukan' : 'Belum ada naskah'}
+          desc={
+            search || statusFilter !== 'ALL'
+              ? 'Coba ubah kata kunci atau filter status di atas.'
+              : 'Klik "+ Naskah Baru" untuk menulis naskah TikTok, jadwal shooting, dan menghubungkannya ke Laporan IG.'
+          }
+        />
+      ) : viewMode === 'cards' ? (
+        <div className="space-y-3">
+          {filtered.map(({ script, igPost }) => (
+            <Card key={script.id} className="p-4 sm:p-5 space-y-3">
+              {/* Baris Atas: Judul + Status + Ubah/Hapus */}
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold text-slate-900">{script.title}</h3>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                        STATUS_BADGE_CLS[script.status]
+                      }`}
+                    >
+                      {SCRIPT_STATUS_LABELS[script.status]}
+                    </span>
+                    {script.target_account && (
+                      <span className="text-xs font-medium text-slate-500">
+                        {script.target_account}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Jadwal Shooting:{' '}
+                    <strong className="text-slate-800">{formatShootDate(script.shoot_date)}</strong>
+                    {script.shoot_date === todayIso && script.status !== 'published' && (
+                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        Hari ini
+                      </span>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyScript(script)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                      copiedId === script.id
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {copiedId === script.id ? 'Disalin' : 'Salin'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingScript(script);
+                      setShowModal(true);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+                  >
+                    Ubah
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingId(script.id)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 transition"
+                  >
+                    Hapus
+                  </button>
+                </div>
+              </div>
+
+              {/* Hook & Isi Naskah Full Width */}
+              <div className="space-y-2 text-sm">
+                {script.hook && (
+                  <p className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-800">
+                    <span className="font-semibold text-slate-900">Hook: </span>
+                    {script.hook}
+                  </p>
+                )}
+                {script.script_body && (
+                  <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
+                    {script.script_body}
+                  </p>
+                )}
+                {script.cta && (
+                  <p className="text-xs text-slate-600">
+                    <span className="font-semibold text-slate-700">CTA: </span>
+                    {script.cta}
+                  </p>
+                )}
+              </div>
+
+              {/* Footer: Link TikTok + Sinkronisasi Laporan IG */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] text-slate-500 block">TikTok</span>
+                    {script.tiktok_url && isValidUrl(script.tiktok_url) ? (
+                      <a
+                        href={script.tiktok_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-indigo-600 hover:underline truncate block"
+                      >
+                        Buka Postingan TikTok →
+                      </a>
+                    ) : (
+                      <span className="text-slate-400">Belum ada link TikTok</span>
+                    )}
+                  </div>
+                  {script.tiktok_views > 0 && (
+                    <span className="font-bold tabular-nums text-slate-900 shrink-0">
+                      {formatDotNumber(script.tiktok_views)} views
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] text-slate-500 block">
+                      Instagram {igPost ? `(Sinkron · @${igPost.username})` : ''}
+                    </span>
+                    {(() => {
+                      const igLink = igPost?.permalink || script.ig_permalink || '';
+                      return igLink && isValidUrl(igLink) ? (
+                        <a
+                          href={igLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-indigo-600 hover:underline truncate block"
+                        >
+                          Buka Postingan IG →
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">Belum dihubungkan ke Lap. IG</span>
+                      );
+                    })()}
+                  </div>
+                  {igPost && (
+                    <div className="text-right shrink-0">
+                      <span className="font-bold tabular-nums text-indigo-600 block">
+                        {formatDotNumber(igPost.views)} views
+                      </span>
+                      <span className="text-[10px] tabular-nums text-slate-500">
+                        ERR {igPost.errPercent}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        /* Tabel Ringkas: Naskah A | Tgl Shooting | Link | Views IG */
+        <Card className="p-0 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3 font-semibold">Naskah</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tgl Shooting</th>
+                  <th className="py-2.5 px-3 font-semibold">Status</th>
+                  <th className="py-2.5 px-3 font-semibold">Link TikTok</th>
+                  <th className="py-2.5 px-3 font-semibold">Link IG</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Views IG</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map(({ script, igPost }) => (
+                  <tr key={script.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 max-w-[220px]">
+                      <p className="font-semibold text-slate-900 truncate">{script.title}</p>
+                      {script.target_account && (
+                        <span className="text-[11px] text-slate-500">{script.target_account}</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
+                      {formatShootDate(script.shoot_date)}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          STATUS_BADGE_CLS[script.status]
+                        }`}
+                      >
+                        {SCRIPT_STATUS_LABELS[script.status]}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {script.tiktok_url && isValidUrl(script.tiktok_url) ? (
+                        <a
+                          href={script.tiktok_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-indigo-600 hover:underline font-medium"
+                        >
+                          Buka TikTok
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {(() => {
+                        const igLink = igPost?.permalink || script.ig_permalink || '';
+                        return igLink && isValidUrl(igLink) ? (
+                          <a
+                            href={igLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-indigo-600 hover:underline font-medium"
+                          >
+                            Buka IG
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        );
+                      })()}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-indigo-600 whitespace-nowrap">
+                      {igPost ? formatDotNumber(igPost.views) : '-'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingScript(script);
+                          setShowModal(true);
+                        }}
+                        className="text-slate-700 hover:underline mr-2 font-medium"
+                      >
+                        Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingId(script.id)}
+                        className="text-rose-600 hover:underline font-medium"
+                      >
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* Modal Tambah / Ubah Naskah */}
+      <ScriptModal
+        isOpen={showModal}
+        editingScript={editingScript}
+        igPosts={igPosts}
+        onClose={() => {
+          setShowModal(false);
+          setEditingScript(null);
+        }}
+        onSave={handleSave}
+      />
+
+      {/* Konfirmasi Hapus */}
+      {deletingId && (
+        <ConfirmDialog
+          title="Hapus Naskah"
+          message="Yakin ingin menghapus naskah ini? Data postingan di Laporan IG tidak akan ikut terhapus."
+          confirmLabel="Hapus Naskah"
+          busy={deleting}
+          onConfirm={handleDeleteConfirm}
+          onCancel={() => setDeletingId(null)}
+        />
+      )}
+    </div>
+  );
+}
