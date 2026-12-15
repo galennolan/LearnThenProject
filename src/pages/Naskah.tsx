@@ -64,6 +64,7 @@ export default function NaskahPage() {
   const [deleting, setDeleting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const todayIso = todayJakartaISO();
 
   const load = async () => {
@@ -223,14 +224,14 @@ export default function NaskahPage() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-900">Naskah & Jadwal Shooting</h1>
-            <Badge>TikTok & IG</Badge>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">Naskah Konten</h1>
+            <Badge>Alur Produksi</Badge>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Kelola naskah TikTok, tanggal shooting, link postingan, dan sinkronisasi views dari Laporan IG.
+            Tulis naskah, atur jadwal shooting, dan pantau views otomatis dari Laporan IG.
           </p>
         </div>
 
@@ -255,44 +256,44 @@ export default function NaskahPage() {
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card className="p-4 space-y-1">
+        <Card className="p-3.5 sm:p-4 space-y-0.5">
           <span className="text-[11px] font-medium text-slate-500">Total Naskah</span>
           <p className="text-2xl font-bold tabular-nums text-slate-900">
             {formatDotNumber(kpi.total)}
           </p>
-          <span className="text-[11px] text-slate-500">
-            {kpi.syncedCount} terhubung ke Lap. IG
+          <span className="text-[11px] text-slate-500 block">
+            {kpi.syncedCount} tersinkron Lap. IG
           </span>
         </Card>
 
-        <Card className="p-4 space-y-1">
+        <Card className="p-3.5 sm:p-4 space-y-0.5">
           <span className="text-[11px] font-medium text-slate-500">Siap Shooting</span>
           <p className="text-2xl font-bold tabular-nums text-amber-700">
             {formatDotNumber(kpi.readyToShoot)}
           </p>
-          <span className="text-[11px] text-slate-500">Menunggu produksi</span>
+          <span className="text-[11px] text-slate-500 block">Menunggu produksi</span>
         </Card>
 
-        <Card className="p-4 space-y-1">
-          <span className="text-[11px] font-medium text-slate-500">Sudah Tayang</span>
+        <Card className="p-3.5 sm:p-4 space-y-0.5">
+          <span className="text-[11px] font-medium text-slate-500">Sudah Publish</span>
           <p className="text-2xl font-bold tabular-nums text-emerald-700">
             {formatDotNumber(kpi.published)}
           </p>
-          <span className="text-[11px] text-slate-500">Konten dipublikasikan</span>
+          <span className="text-[11px] text-slate-500 block">Konten dipublikasikan</span>
         </Card>
 
-        <Card className="p-4 space-y-1">
+        <Card className="p-3.5 sm:p-4 space-y-0.5">
           <span className="text-[11px] font-medium text-slate-500">Views IG Tersinkron</span>
           <p className="text-2xl font-bold tabular-nums text-indigo-600">
             {formatDotNumber(kpi.totalIgViews)}
           </p>
-          <span className="text-[11px] text-slate-500">Akumulasi dari Lap. IG</span>
+          <span className="text-[11px] text-slate-500 block">Akumulasi dari Lap. IG</span>
         </Card>
       </div>
 
       {/* Tab Alur Produksi di Atas + Search & View Mode */}
-      <Card className="p-3.5 space-y-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <Card className="p-3 sm:p-3.5 space-y-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {[
             { key: 'ALL' as const, label: 'Semua', count: kpi.total },
             { key: 'draft' as const, label: '1. Draf', count: kpi.draft },
@@ -314,7 +315,7 @@ export default function NaskahPage() {
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
                     active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
                   }`}
                 >
@@ -325,8 +326,8 @@ export default function NaskahPage() {
           })}
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
-          <div className="flex-1 sm:max-w-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
+          <div className="flex-1 sm:max-w-sm">
             <TextInput
               placeholder="Cari judul, hook, atau isi naskah..."
               value={search}
@@ -364,154 +365,193 @@ export default function NaskahPage() {
           title={search || statusFilter !== 'ALL' ? 'Naskah tidak ditemukan' : 'Belum ada naskah'}
           desc={
             search || statusFilter !== 'ALL'
-              ? 'Coba ubah kata kunci atau filter status di atas.'
-              : 'Klik "+ Naskah Baru" untuk menulis naskah TikTok, jadwal shooting, dan menghubungkannya ke Laporan IG.'
+              ? 'Coba ubah kata kunci atau pilih tab status lain di atas.'
+              : 'Klik "+ Naskah Baru" untuk mulai menulis judul dan isi naskah.'
           }
         />
       ) : viewMode === 'cards' ? (
         <div className="space-y-3">
-          {filtered.map(({ script, igPost }) => (
-            <Card key={script.id} className="p-4 sm:p-5 space-y-3">
-              {/* Baris Atas: Judul + Status + Ubah/Hapus */}
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-bold text-slate-900">{script.title}</h3>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                        STATUS_BADGE_CLS[script.status]
+          {filtered.map(({ script, igPost }) => {
+            const isLongBody =
+              script.script_body.length > 260 || script.script_body.split('\n').length > 5;
+            const isExpanded = Boolean(expandedIds[script.id]);
+            const showIgBlock =
+              Boolean(igPost) || script.status === 'shot' || script.status === 'published';
+
+            return (
+              <Card key={script.id} className="p-4 sm:p-5 space-y-3.5">
+                {/* Baris Atas: Judul + Status + Aksi Utilitas */}
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 border-b border-slate-100 pb-3">
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-slate-900 leading-snug">
+                        {script.title}
+                      </h3>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          STATUS_BADGE_CLS[script.status]
+                        }`}
+                      >
+                        {SCRIPT_STATUS_LABELS[script.status]}
+                      </span>
+                      {script.target_account && (
+                        <span className="text-xs font-medium text-slate-500">
+                          {script.target_account}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      Jadwal Shooting:{' '}
+                      <strong className="text-slate-800">{formatShootDate(script.shoot_date)}</strong>
+                      {script.shoot_date === todayIso && script.status !== 'published' && (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Hari ini
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0 self-start">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyScript(script)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                        copiedId === script.id
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      {SCRIPT_STATUS_LABELS[script.status]}
-                    </span>
-                    {script.target_account && (
-                      <span className="text-xs font-medium text-slate-500">
-                        {script.target_account}
-                      </span>
+                      {copiedId === script.id ? 'Disalin' : 'Salin'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openModal(script, 'script')}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+                    >
+                      Ubah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingId(script.id)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 transition"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </div>
+
+                {/* Hook & Isi Naskah */}
+                {(script.hook || script.script_body || script.cta) && (
+                  <div className="space-y-2.5 text-sm">
+                    {script.hook && (
+                      <p className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-800">
+                        <span className="font-semibold text-slate-900">Hook: </span>
+                        {script.hook}
+                      </p>
+                    )}
+                    {script.script_body && (
+                      <div className="space-y-1">
+                        <p
+                          className={`text-sm leading-relaxed text-slate-800 whitespace-pre-wrap ${
+                            isLongBody && !isExpanded ? 'line-clamp-4' : ''
+                          }`}
+                        >
+                          {script.script_body}
+                        </p>
+                        {isLongBody && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedIds((prev) => ({
+                                ...prev,
+                                [script.id]: !prev[script.id],
+                              }))
+                            }
+                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                          >
+                            {isExpanded ? 'Ringkas naskah' : 'Baca selengkapnya'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {script.cta && (
+                      <p className="text-xs text-slate-600">
+                        <span className="font-semibold text-slate-700">CTA: </span>
+                        {script.cta}
+                      </p>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Jadwal Shooting:{' '}
-                    <strong className="text-slate-800">{formatShootDate(script.shoot_date)}</strong>
-                    {script.shoot_date === todayIso && script.status !== 'published' && (
-                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                        Hari ini
-                      </span>
-                    )}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {script.status === 'draft' && (
-                    <button
-                      type="button"
-                      onClick={() => handleAdvanceStatus(script, 'ready_shoot')}
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
-                    >
-                      Siap Shooting →
-                    </button>
-                  )}
-                  {script.status === 'ready_shoot' && (
-                    <button
-                      type="button"
-                      onClick={() => handleAdvanceStatus(script, 'shot')}
-                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
-                    >
-                      Sudah Shooting →
-                    </button>
-                  )}
-                  {script.status === 'shot' && (
-                    <button
-                      type="button"
-                      onClick={() => handleAdvanceStatus(script, 'published')}
-                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
-                    >
-                      Tandai Publish →
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleCopyScript(script)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                      copiedId === script.id
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    {copiedId === script.id ? 'Disalin' : 'Salin'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openModal(script, 'script')}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
-                  >
-                    Ubah
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeletingId(script.id)}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 transition"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              </div>
-
-              {/* Hook & Isi Naskah Full Width */}
-              <div className="space-y-2 text-sm">
-                {script.hook && (
-                  <p className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-800">
-                    <span className="font-semibold text-slate-900">Hook: </span>
-                    {script.hook}
-                  </p>
                 )}
-                {script.script_body && (
-                  <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
-                    {script.script_body}
-                  </p>
-                )}
-                {script.cta && (
-                  <p className="text-xs text-slate-600">
-                    <span className="font-semibold text-slate-700">CTA: </span>
-                    {script.cta}
-                  </p>
-                )}
-              </div>
 
-              {/* Footer: Otomatis Sinkronisasi Laporan IG */}
-              <div className="pt-2.5 border-t border-slate-100 text-xs">
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-slate-500 block">
-                      Laporan IG {igPost ? `(Otomatis · @${igPost.username})` : '(Otomatis)'}
-                    </span>
-                    {igPost?.permalink && isValidUrl(igPost.permalink) ? (
-                      <a
-                        href={igPost.permalink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-indigo-600 hover:underline truncate block"
-                      >
-                        Buka Postingan IG →
-                      </a>
+                {/* Footer: Laporan IG + Tombol Lanjut Tahap */}
+                {(showIgBlock || script.status !== 'published') && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+                    {showIgBlock ? (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 flex-1 min-w-0">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          Lap. IG {igPost ? `(@${igPost.username})` : ''}
+                        </span>
+                        {igPost ? (
+                          <>
+                            <span className="font-bold tabular-nums text-indigo-600">
+                              {formatDotNumber(igPost.views)} views
+                            </span>
+                            <span className="text-[11px] tabular-nums text-slate-500">
+                              ERR {igPost.errPercent}%
+                            </span>
+                            {isValidUrl(igPost.permalink) && (
+                              <a
+                                href={igPost.permalink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-indigo-600 hover:underline sm:ml-auto"
+                              >
+                                Buka Postingan IG →
+                              </a>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-slate-400">Menunggu sinkronisasi data Lap. IG</span>
+                        )}
+                      </div>
                     ) : (
-                      <span className="text-slate-400">Menunggu sinkronisasi data Lap. IG</span>
+                      <span className="text-[11px] text-slate-400">
+                        Tahap berikutnya: lanjutkan progres saat siap.
+                      </span>
+                    )}
+
+                    {script.status === 'draft' && (
+                      <button
+                        type="button"
+                        onClick={() => handleAdvanceStatus(script, 'ready_shoot')}
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition shrink-0"
+                      >
+                        Siap Shooting →
+                      </button>
+                    )}
+                    {script.status === 'ready_shoot' && (
+                      <button
+                        type="button"
+                        onClick={() => handleAdvanceStatus(script, 'shot')}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition shrink-0"
+                      >
+                        Sudah Shooting →
+                      </button>
+                    )}
+                    {script.status === 'shot' && (
+                      <button
+                        type="button"
+                        onClick={() => handleAdvanceStatus(script, 'published')}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition shrink-0"
+                      >
+                        Tandai Publish →
+                      </button>
                     )}
                   </div>
-                  {igPost && (
-                    <div className="text-right shrink-0">
-                      <span className="font-bold tabular-nums text-indigo-600 block">
-                        {formatDotNumber(igPost.views)} views
-                      </span>
-                      <span className="text-[10px] tabular-nums text-slate-500">
-                        ERR {igPost.errPercent}%
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </Card>
-          ))}
+                )}
+              </Card>
+            );
+          })}
         </div>
       ) : (
         /* Tabel Ringkas Hemat Kolom */
