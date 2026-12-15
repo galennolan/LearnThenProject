@@ -22,10 +22,9 @@ import {
   ErrorState,
   Loading,
   SecondaryButton,
-  SelectInput,
   TextInput,
 } from '../components/ui';
-import { ScriptModal } from '../components/scripts/ScriptModal';
+import { ScriptModal, type ScriptModalTab } from '../components/scripts/ScriptModal';
 
 const STATUS_BADGE_CLS: Record<ScriptStatus, string> = {
   draft: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -59,6 +58,7 @@ export default function NaskahPage() {
 
   // Modals
   const [showModal, setShowModal] = useState(false);
+  const [modalTab, setModalTab] = useState<ScriptModalTab>('script');
   const [editingScript, setEditingScript] = useState<ContentScript | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -110,15 +110,42 @@ export default function NaskahPage() {
 
   const kpi = useMemo(() => {
     const total = scripts.length;
+    const draft = scripts.filter((s) => s.status === 'draft').length;
     const readyToShoot = scripts.filter((s) => s.status === 'ready_shoot').length;
+    const shot = scripts.filter((s) => s.status === 'shot').length;
     const published = scripts.filter((s) => s.status === 'published').length;
     const totalIgViews = enrichedScripts.reduce(
       (sum, item) => sum + (item.igPost?.views || 0),
       0
     );
     const syncedCount = enrichedScripts.filter((item) => Boolean(item.igPost)).length;
-    return { total, readyToShoot, published, totalIgViews, syncedCount };
+    return { total, draft, readyToShoot, shot, published, totalIgViews, syncedCount };
   }, [scripts, enrichedScripts]);
+
+  const openModal = (script: ContentScript | null, tab: ScriptModalTab = 'script') => {
+    setEditingScript(script);
+    setModalTab(tab);
+    setShowModal(true);
+  };
+
+  const handleAdvanceStatus = async (script: ContentScript, nextStatus: ScriptStatus) => {
+    const updated = await updateContentScript(script.id, {
+      title: script.title,
+      target_account: script.target_account,
+      hook: script.hook,
+      script_body: script.script_body,
+      cta: script.cta,
+      shoot_date: script.shoot_date,
+      status: nextStatus,
+      tiktok_url: script.tiktok_url,
+      tiktok_views: script.tiktok_views,
+      ig_permalink: script.ig_permalink,
+      ig_post_id: script.ig_post_id,
+      notes: script.notes,
+    });
+    setScripts((prev) => prev.map((s) => (s.id === script.id ? updated : s)));
+    push(`Status diubah ke "${SCRIPT_STATUS_LABELS[nextStatus]}".`);
+  };
 
   const handleSave = async (input: ContentScriptInput, editingId?: string) => {
     if (editingId) {
@@ -226,10 +253,7 @@ export default function NaskahPage() {
           </SecondaryButton>
           <Button
             type="button"
-            onClick={() => {
-              setEditingScript(null);
-              setShowModal(true);
-            }}
+            onClick={() => openModal(null, 'script')}
             className="text-xs py-2 px-3.5"
           >
             + Naskah Baru
@@ -274,30 +298,49 @@ export default function NaskahPage() {
         </Card>
       </div>
 
-      {/* Filter & View Bar */}
-      <Card className="p-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex flex-1 flex-col sm:flex-row gap-2">
-            <div className="flex-1 sm:max-w-xs">
-              <TextInput
-                placeholder="Cari judul, hook, atau isi naskah..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="py-2 text-xs"
-              />
-            </div>
-            <SelectInput
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ScriptStatus | 'ALL')}
-              className="py-2 text-xs sm:w-44"
-            >
-              <option value="ALL">Semua Status</option>
-              {Object.entries(SCRIPT_STATUS_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </SelectInput>
+      {/* Tab Alur Produksi di Atas + Search & View Mode */}
+      <Card className="p-3.5 space-y-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {[
+            { key: 'ALL' as const, label: 'Semua', count: kpi.total },
+            { key: 'draft' as const, label: '1. Draf', count: kpi.draft },
+            { key: 'ready_shoot' as const, label: '2. Siap Shooting', count: kpi.readyToShoot },
+            { key: 'shot' as const, label: '3. Sudah Shooting', count: kpi.shot },
+            { key: 'published' as const, label: '4. Sudah Publish', count: kpi.published },
+          ].map((tab) => {
+            const active = statusFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                    active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
+          <div className="flex-1 sm:max-w-xs">
+            <TextInput
+              placeholder="Cari judul, hook, atau isi naskah..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="py-2 text-xs"
+            />
           </div>
 
           <div className="inline-flex self-end sm:self-auto rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
@@ -366,7 +409,43 @@ export default function NaskahPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {script.status === 'draft' && (
+                    <button
+                      type="button"
+                      onClick={() => handleAdvanceStatus(script, 'ready_shoot')}
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
+                    >
+                      Siap Shooting →
+                    </button>
+                  )}
+                  {script.status === 'ready_shoot' && (
+                    <button
+                      type="button"
+                      onClick={() => handleAdvanceStatus(script, 'shot')}
+                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                    >
+                      Sudah Shooting →
+                    </button>
+                  )}
+                  {script.status === 'shot' && (
+                    <button
+                      type="button"
+                      onClick={() => openModal(script, 'publish')}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
+                    >
+                      Publish & Link →
+                    </button>
+                  )}
+                  {script.status === 'published' && !script.tiktok_url && !igPost && !script.ig_permalink && (
+                    <button
+                      type="button"
+                      onClick={() => openModal(script, 'publish')}
+                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                    >
+                      + Isi Link
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleCopyScript(script)}
@@ -380,10 +459,7 @@ export default function NaskahPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingScript(script);
-                      setShowModal(true);
-                    }}
+                    onClick={() => openModal(script, 'script')}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
                   >
                     Ubah
@@ -554,10 +630,7 @@ export default function NaskahPage() {
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingScript(script);
-                          setShowModal(true);
-                        }}
+                        onClick={() => openModal(script, 'script')}
                         className="text-slate-700 hover:underline mr-2 font-medium"
                       >
                         Ubah
@@ -582,6 +655,7 @@ export default function NaskahPage() {
       <ScriptModal
         isOpen={showModal}
         editingScript={editingScript}
+        initialTab={modalTab}
         igPosts={igPosts}
         onClose={() => {
           setShowModal(false);
