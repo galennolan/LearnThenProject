@@ -137,11 +137,7 @@ export default function NaskahPage() {
       cta: script.cta,
       shoot_date: script.shoot_date,
       status: nextStatus,
-      tiktok_url: script.tiktok_url,
-      tiktok_views: script.tiktok_views,
-      ig_permalink: script.ig_permalink,
       ig_post_id: script.ig_post_id,
-      notes: script.notes,
     });
     setScripts((prev) => prev.map((s) => (s.id === script.id ? updated : s)));
     push(`Status diubah ke "${SCRIPT_STATUS_LABELS[nextStatus]}".`);
@@ -179,11 +175,7 @@ export default function NaskahPage() {
             cta: s.cta,
             shoot_date: s.shoot_date,
             status: s.status === 'draft' || s.status === 'ready_shoot' ? 'published' : s.status,
-            tiktok_url: s.tiktok_url,
-            tiktok_views: s.tiktok_views,
-            ig_permalink: s.ig_permalink || match.permalink,
             ig_post_id: match.post_id,
-            notes: s.notes,
           });
           updatedList[i] = saved;
           linked++;
@@ -431,19 +423,10 @@ export default function NaskahPage() {
                   {script.status === 'shot' && (
                     <button
                       type="button"
-                      onClick={() => openModal(script, 'publish')}
+                      onClick={() => handleAdvanceStatus(script, 'published')}
                       className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
                     >
-                      Publish & Link →
-                    </button>
-                  )}
-                  {script.status === 'published' && !script.tiktok_url && !igPost && !script.ig_permalink && (
-                    <button
-                      type="button"
-                      onClick={() => openModal(script, 'publish')}
-                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
-                    >
-                      + Isi Link
+                      Tandai Publish →
                     </button>
                   )}
                   <button
@@ -495,51 +478,25 @@ export default function NaskahPage() {
                 )}
               </div>
 
-              {/* Footer: Link TikTok + Sinkronisasi Laporan IG */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+              {/* Footer: Otomatis Sinkronisasi Laporan IG */}
+              <div className="pt-2.5 border-t border-slate-100 text-xs">
                 <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="text-[11px] text-slate-500 block">TikTok</span>
-                    {script.tiktok_url && isValidUrl(script.tiktok_url) ? (
+                    <span className="text-[11px] text-slate-500 block">
+                      Laporan IG {igPost ? `(Otomatis · @${igPost.username})` : '(Otomatis)'}
+                    </span>
+                    {igPost?.permalink && isValidUrl(igPost.permalink) ? (
                       <a
-                        href={script.tiktok_url}
+                        href={igPost.permalink}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-medium text-indigo-600 hover:underline truncate block"
                       >
-                        Buka Postingan TikTok →
+                        Buka Postingan IG →
                       </a>
                     ) : (
-                      <span className="text-slate-400">Belum ada link TikTok</span>
+                      <span className="text-slate-400">Menunggu sinkronisasi data Lap. IG</span>
                     )}
-                  </div>
-                  {script.tiktok_views > 0 && (
-                    <span className="font-bold tabular-nums text-slate-900 shrink-0">
-                      {formatDotNumber(script.tiktok_views)} views
-                    </span>
-                  )}
-                </div>
-
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-slate-500 block">
-                      Instagram {igPost ? `(Sinkron · @${igPost.username})` : ''}
-                    </span>
-                    {(() => {
-                      const igLink = igPost?.permalink || script.ig_permalink || '';
-                      return igLink && isValidUrl(igLink) ? (
-                        <a
-                          href={igLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium text-indigo-600 hover:underline truncate block"
-                        >
-                          Buka Postingan IG →
-                        </a>
-                      ) : (
-                        <span className="text-slate-400">Belum dihubungkan ke Lap. IG</span>
-                      );
-                    })()}
                   </div>
                   {igPost && (
                     <div className="text-right shrink-0">
@@ -557,7 +514,7 @@ export default function NaskahPage() {
           ))}
         </div>
       ) : (
-        /* Tabel Ringkas: Naskah A | Tgl Shooting | Link | Views IG */
+        /* Tabel Ringkas Hemat Kolom */
         <Card className="p-0 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -566,7 +523,6 @@ export default function NaskahPage() {
                   <th className="py-2.5 px-3 font-semibold">Naskah</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tgl Shooting</th>
                   <th className="py-2.5 px-3 font-semibold">Status</th>
-                  <th className="py-2.5 px-3 font-semibold">Link TikTok</th>
                   <th className="py-2.5 px-3 font-semibold">Link IG</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Views IG</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
@@ -575,7 +531,7 @@ export default function NaskahPage() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map(({ script, igPost }) => (
                   <tr key={script.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 max-w-[220px]">
+                    <td className="py-2.5 px-3 max-w-[240px]">
                       <p className="font-semibold text-slate-900 truncate">{script.title}</p>
                       {script.target_account && (
                         <span className="text-[11px] text-slate-500">{script.target_account}</span>
@@ -594,35 +550,18 @@ export default function NaskahPage() {
                       </span>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      {script.tiktok_url && isValidUrl(script.tiktok_url) ? (
+                      {igPost?.permalink && isValidUrl(igPost.permalink) ? (
                         <a
-                          href={script.tiktok_url}
+                          href={igPost.permalink}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-indigo-600 hover:underline font-medium"
                         >
-                          Buka TikTok
+                          Buka IG
                         </a>
                       ) : (
                         <span className="text-slate-400">-</span>
                       )}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {(() => {
-                        const igLink = igPost?.permalink || script.ig_permalink || '';
-                        return igLink && isValidUrl(igLink) ? (
-                          <a
-                            href={igLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-indigo-600 hover:underline font-medium"
-                          >
-                            Buka IG
-                          </a>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        );
-                      })()}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums font-bold text-indigo-600 whitespace-nowrap">
                       {igPost ? formatDotNumber(igPost.views) : '-'}

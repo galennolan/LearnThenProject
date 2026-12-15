@@ -1,5 +1,4 @@
 import { supabase } from '../lib/supabaseClient';
-import { extractShortcode, normalizePermalink } from '../lib/igCsvParser';
 import type { IgPostItem } from '../types/lapIg';
 import type { ContentScript, ContentScriptInput } from '../types/scripts';
 
@@ -29,9 +28,17 @@ function isTableMissingError(error: unknown): boolean {
   return code === '42P01' || msg.includes('relation') || msg.includes('does not exist');
 }
 
-/** Mencocokkan naskah dengan data postingan Laporan IG berdasarkan post_id, permalink, atau shortcode. */
+function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Mencocokkan naskah dengan postingan Laporan IG secara otomatis lewat post_id atau kemiripan judul. */
 export function findMatchingIgPost(
-  script: Pick<ContentScript, 'ig_post_id' | 'ig_permalink'>,
+  script: Pick<ContentScript, 'ig_post_id' | 'title'>,
   igPosts: IgPostItem[]
 ): IgPostItem | null {
   if (script.ig_post_id) {
@@ -39,19 +46,36 @@ export function findMatchingIgPost(
     if (byId) return byId;
   }
 
-  if (script.ig_permalink) {
-    const norm = normalizePermalink(script.ig_permalink);
-    const byLink = igPosts.find((p) => p.permalink && normalizePermalink(p.permalink) === norm);
-    if (byLink) return byLink;
+  const normTitle = normalizeText(script.title || '');
+  if (normTitle.length < 6) return null;
 
-    const code = extractShortcode(script.ig_permalink);
-    if (code) {
-      const byCode = igPosts.find((p) => p.shortcode.toLowerCase() === code.toLowerCase());
-      if (byCode) return byCode;
+  for (const post of igPosts) {
+    const normPost = normalizeText(post.title || '');
+    if (normPost.length < 6) continue;
+    if (normPost.includes(normTitle) || normTitle.includes(normPost)) {
+      return post;
     }
   }
 
-  return null;
+  const titleWords = normTitle.split(' ').filter((w) => w.length >= 3);
+  if (titleWords.length < 2) return null;
+
+  let bestPost: IgPostItem | null = null;
+  let bestScore = 0;
+
+  for (const post of igPosts) {
+    const normPost = normalizeText(post.title || '');
+    if (!normPost) continue;
+    const postWords = new Set(normPost.split(' ').filter((w) => w.length >= 3));
+    const matches = titleWords.filter((w) => postWords.has(w)).length;
+    const score = matches / titleWords.length;
+    if (score >= 0.6 && score > bestScore) {
+      bestScore = score;
+      bestPost = post;
+    }
+  }
+
+  return bestPost;
 }
 
 export async function listContentScripts(): Promise<ContentScript[]> {
@@ -103,11 +127,7 @@ export async function createContentScript(
     cta: input.cta?.trim() || null,
     shoot_date: input.shoot_date || null,
     status: input.status,
-    tiktok_url: input.tiktok_url?.trim() || null,
-    tiktok_views: Math.max(0, Number(input.tiktok_views) || 0),
-    ig_permalink: input.ig_permalink?.trim() || null,
     ig_post_id: input.ig_post_id?.trim() || null,
-    notes: input.notes?.trim() || null,
     created_at: now,
     updated_at: now,
   };
@@ -129,11 +149,7 @@ export async function createContentScript(
           cta: item.cta,
           shoot_date: item.shoot_date,
           status: item.status,
-          tiktok_url: item.tiktok_url,
-          tiktok_views: item.tiktok_views,
-          ig_permalink: item.ig_permalink,
           ig_post_id: item.ig_post_id,
-          notes: item.notes,
         })
         .select()
         .single();
@@ -169,11 +185,7 @@ export async function updateContentScript(
     cta: input.cta?.trim() || null,
     shoot_date: input.shoot_date || null,
     status: input.status,
-    tiktok_url: input.tiktok_url?.trim() || null,
-    tiktok_views: Math.max(0, Number(input.tiktok_views) || 0),
-    ig_permalink: input.ig_permalink?.trim() || null,
     ig_post_id: input.ig_post_id?.trim() || null,
-    notes: input.notes?.trim() || null,
     created_at: existing?.created_at || now,
     updated_at: now,
   };
@@ -193,11 +205,7 @@ export async function updateContentScript(
           cta: updated.cta,
           shoot_date: updated.shoot_date,
           status: updated.status,
-          tiktok_url: updated.tiktok_url,
-          tiktok_views: updated.tiktok_views,
-          ig_permalink: updated.ig_permalink,
           ig_post_id: updated.ig_post_id,
-          notes: updated.notes,
         })
         .eq('id', id)
         .select()

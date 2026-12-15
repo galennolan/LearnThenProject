@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDotNumber } from '../../lib/igCsvParser';
 import { findMatchingIgPost } from '../../services/scripts';
-import { isValidUrl, todayJakartaISO } from '../../lib/time';
+import { todayJakartaISO } from '../../lib/time';
 import type { IgPostItem } from '../../types/lapIg';
 import type { ContentScript, ContentScriptInput, ScriptStatus } from '../../types/scripts';
 import { SCRIPT_STATUS_LABELS } from '../../types/scripts';
@@ -33,12 +33,7 @@ export function ScriptModal({
   const [hook, setHook] = useState('');
   const [scriptBody, setScriptBody] = useState('');
   const [cta, setCta] = useState('');
-  const [tiktokUrl, setTiktokUrl] = useState('');
-  const [tiktokViews, setTiktokViews] = useState('0');
-  const [igPermalink, setIgPermalink] = useState('');
   const [igPostId, setIgPostId] = useState('');
-  const [igSearch, setIgSearch] = useState('');
-  const [notes, setNotes] = useState('');
   const [activeTab, setActiveTab] = useState<ScriptModalTab>('script');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -55,12 +50,7 @@ export function ScriptModal({
       setHook(editingScript.hook || '');
       setScriptBody(editingScript.script_body || '');
       setCta(editingScript.cta || '');
-      setTiktokUrl(editingScript.tiktok_url || '');
-      setTiktokViews(String(editingScript.tiktok_views || 0));
-      setIgPermalink(editingScript.ig_permalink || '');
       setIgPostId(editingScript.ig_post_id || '');
-      setIgSearch('');
-      setNotes(editingScript.notes || '');
     } else {
       setTitle('');
       setTargetAccount('');
@@ -69,68 +59,27 @@ export function ScriptModal({
       setHook('');
       setScriptBody('');
       setCta('');
-      setTiktokUrl('');
-      setTiktokViews('0');
-      setIgPermalink('');
       setIgPostId('');
-      setIgSearch('');
-      setNotes('');
     }
   }, [isOpen, editingScript, initialTab]);
 
   const matchedIgPost = useMemo(
     () =>
       findMatchingIgPost(
-        { ig_post_id: igPostId || null, ig_permalink: igPermalink || null },
+        { ig_post_id: igPostId || null, title },
         igPosts
       ),
-    [igPostId, igPermalink, igPosts]
+    [igPostId, title, igPosts]
   );
 
-  const filteredIgPosts = useMemo(() => {
-    const q = igSearch.trim().toLowerCase();
-    if (!q) return igPosts;
-    return igPosts.filter(
-      (p) =>
-        p.title.toLowerCase().includes(q) ||
-        p.username.toLowerCase().includes(q) ||
-        p.permalink.toLowerCase().includes(q)
-    );
-  }, [igPosts, igSearch]);
-
   if (!isOpen) return null;
-
-  const handleSelectIgPost = (selectedPostId: string) => {
-    if (!selectedPostId) {
-      setIgPostId('');
-      return;
-    }
-    const found = igPosts.find((p) => p.post_id === selectedPostId);
-    if (found) {
-      setIgPostId(found.post_id);
-      setIgPermalink(found.permalink);
-      if (!targetAccount.trim() && found.username) {
-        setTargetAccount(`@${found.username}`);
-      }
-      if (status !== 'published') {
-        setStatus('published');
-      }
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
     if (!title.trim()) {
       setErr('Judul naskah wajib diisi.');
-      return;
-    }
-    if (tiktokUrl.trim() && !isValidUrl(tiktokUrl.trim())) {
-      setErr('Link TikTok tidak valid. Gunakan awalan http:// atau https://');
-      return;
-    }
-    if (igPermalink.trim() && !isValidUrl(igPermalink.trim())) {
-      setErr('Link Instagram tidak valid. Gunakan awalan http:// atau https://');
+      setActiveTab('script');
       return;
     }
 
@@ -145,11 +94,7 @@ export function ScriptModal({
           cta: cta.trim() || null,
           shoot_date: shootDate || null,
           status,
-          tiktok_url: tiktokUrl.trim() || null,
-          tiktok_views: Number(tiktokViews) || 0,
-          ig_permalink: igPermalink.trim() || matchedIgPost?.permalink || null,
           ig_post_id: igPostId || matchedIgPost?.post_id || null,
-          notes: notes.trim() || null,
         },
         editingScript?.id
       );
@@ -171,7 +116,7 @@ export function ScriptModal({
                 {editingScript ? 'Ubah Naskah' : 'Naskah Konten Baru'}
               </h3>
               <p className="text-xs text-slate-500">
-                Tulis judul dan naskah dulu, lalu lanjutkan ke jadwal atau link publish kapan saja.
+                Tulis judul dan naskah dulu, lalu lanjutkan ke jadwal atau publish kapan saja.
               </p>
             </div>
             <button
@@ -217,9 +162,9 @@ export function ScriptModal({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>3. Publish & Link</span>
-              {(tiktokUrl || igPermalink || matchedIgPost) && (
-                <span className="h-2 w-2 rounded-full bg-emerald-500" title="Link terpasang" />
+              <span>3. Publish</span>
+              {matchedIgPost && (
+                <span className="h-2 w-2 rounded-full bg-emerald-500" title="Tersinkron Lap. IG" />
               )}
             </button>
           </div>
@@ -295,14 +240,6 @@ export function ScriptModal({
                   onChange={(e) => setCta(e.target.value)}
                 />
               </Field>
-
-              <Field label="Catatan Produksi (Opsional)">
-                <TextInput
-                  placeholder="Properti, lokasi shooting, atau catatan editing..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </Field>
             </div>
           )}
 
@@ -312,7 +249,7 @@ export function ScriptModal({
                 <div>
                   <p className="text-xs font-semibold text-slate-800">Status Publikasi</p>
                   <p className="text-[11px] text-slate-500">
-                    Tandai sudah publish saat link TikTok atau IG sudah siap.
+                    Ubah ke &ldquo;Sudah Tayang&rdquo; setelah konten dipublikasikan.
                   </p>
                 </div>
                 <SelectInput
@@ -328,83 +265,25 @@ export function ScriptModal({
                 </SelectInput>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <Field label="Link Postingan TikTok">
-                    <TextInput
-                      placeholder="https://www.tiktok.com/@username/video/..."
-                      value={tiktokUrl}
-                      onChange={(e) => setTiktokUrl(e.target.value)}
-                      inputMode="url"
-                    />
-                  </Field>
-                </div>
-                <Field label="Views TikTok (Opsional)">
-                  <TextInput
-                    type="number"
-                    min="0"
-                    value={tiktokViews}
-                    onChange={(e) => setTiktokViews(e.target.value)}
-                  />
-                </Field>
-              </div>
-
-              {igPosts.length > 0 && (
-                <Field
-                  label="Pilih dari Laporan IG (Otomatis Sinkron Views)"
-                  hint="Memilih postingan dari Lap. IG otomatis mengisi link IG & menyinkronkan jumlah tayangan."
-                >
-                  <div className="space-y-1.5">
-                    {igPosts.length > 8 && (
-                      <TextInput
-                        placeholder="Cari judul atau @username di Lap. IG..."
-                        value={igSearch}
-                        onChange={(e) => setIgSearch(e.target.value)}
-                        className="py-1.5 text-xs"
-                      />
-                    )}
-                    <SelectInput
-                      value={matchedIgPost?.post_id ?? ''}
-                      onChange={(e) => handleSelectIgPost(e.target.value)}
-                    >
-                      <option value="">-- Belum dihubungkan ke Laporan IG --</option>
-                      {filteredIgPosts.map((p) => (
-                        <option key={p.post_id} value={p.post_id}>
-                          @{p.username} · {p.title.slice(0, 52)} ({formatDotNumber(p.views)} views)
-                        </option>
-                      ))}
-                    </SelectInput>
-                  </div>
-                </Field>
-              )}
-
-              <Field label="Atau Tempel Link Postingan Instagram">
-                <TextInput
-                  placeholder="https://www.instagram.com/reel/..."
-                  value={igPermalink}
-                  onChange={(e) => {
-                    setIgPermalink(e.target.value);
-                    setIgPostId('');
-                  }}
-                  inputMode="url"
-                />
-              </Field>
-
-              {matchedIgPost && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1">
+              {matchedIgPost ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-emerald-800">
-                      Tersinkronisasi dengan Lap. IG (@{matchedIgPost.username})
+                      Otomatis Terdeteksi di Lap. IG (@{matchedIgPost.username})
                     </span>
                     <span className="font-bold tabular-nums text-indigo-700">
                       {formatDotNumber(matchedIgPost.views)} Tayangan
                     </span>
                   </div>
-                  <p className="text-slate-700 truncate">{matchedIgPost.title}</p>
+                  <p className="text-slate-700">{matchedIgPost.title}</p>
                   <p className="text-[11px] text-slate-600 tabular-nums">
                     Jangkauan: {formatDotNumber(matchedIgPost.reach)} · ERR: {matchedIgPost.errPercent}% · Suka:{' '}
                     {formatDotNumber(matchedIgPost.likes)} · Save: {formatDotNumber(matchedIgPost.saves)}
                   </p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-xs text-slate-600">
+                  Link dan jumlah tayangan akan diambil otomatis dari <strong>Laporan IG</strong> saat data postingan dengan judul yang sesuai sudah masuk di menu Lap. IG.
                 </div>
               )}
             </div>

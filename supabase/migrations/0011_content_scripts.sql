@@ -1,5 +1,5 @@
--- OutputLab 0011 — Naskah Konten TikTok & Sinkronisasi Laporan IG
--- Menyimpan naskah, tanggal shooting, link postingan TikTok & IG, serta relasi ke post_id di instagram_posts.
+-- OutputLab 0011 — Naskah Konten & Sinkronisasi Laporan IG
+-- Menyimpan naskah, jadwal shooting, dan relasi otomatis ke post_id di instagram_posts.
 
 create table if not exists public.content_scripts (
   id uuid primary key default gen_random_uuid(),
@@ -12,11 +12,7 @@ create table if not exists public.content_scripts (
   shoot_date date,
   status varchar(24) not null default 'draft'
     check (status in ('draft', 'ready_shoot', 'shot', 'published')),
-  tiktok_url text,
-  tiktok_views integer not null default 0,
-  ig_permalink text,
   ig_post_id varchar(64),
-  notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
