@@ -12,6 +12,7 @@ import { useToast } from '../hooks/useToast';
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, SecondaryButton, SelectInput, TextInput } from '../components/ui';
 import { LapIgCharts } from '../components/lap-ig/LapIgCharts';
 import { AiContentCompass } from '../components/lap-ig/AiContentCompass';
+import { IgThumbnail } from '../components/lap-ig/IgThumbnail';
 import {
   CsvUploadModal,
   ManualPostModal,
@@ -540,14 +541,23 @@ export default function LapIgPage() {
                     <span className="text-slate-500">{p.category}</span>
                   </div>
 
-                  <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                    {p.title}
-                  </h3>
-
-                  <p className="text-[11px] text-slate-500">
-                    {selectedAccount === 'ALL' ? `@${p.username} · ` : ''}
-                    {p.publishedWibDisplay}
-                  </p>
+                  <div className="flex items-start gap-3">
+                    <IgThumbnail
+                      shortcode={p.shortcode}
+                      postType={p.post_type}
+                      title={p.title}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
+                        {p.title}
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        {selectedAccount === 'ALL' ? `@${p.username} · ` : ''}
+                        {p.publishedWibDisplay}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2.5 text-xs">
@@ -597,11 +607,21 @@ export default function LapIgPage() {
                     className="cursor-pointer hover:bg-slate-50 transition"
                   >
                     <td className="py-2.5 px-3 max-w-xs">
-                      <p className="font-semibold text-slate-900 truncate">{p.title}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {selectedAccount === 'ALL' ? `@${p.username} · ` : ''}
-                        {p.category}
-                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <IgThumbnail
+                          shortcode={p.shortcode}
+                          postType={p.post_type}
+                          title={p.title}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">{p.title}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {selectedAccount === 'ALL' ? `@${p.username} · ` : ''}
+                            {p.category}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
                       {p.post_type}

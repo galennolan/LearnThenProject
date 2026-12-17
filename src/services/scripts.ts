@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { extractShortcode, normalizePermalink } from '../lib/igCsvParser';
 import type { IgPostItem } from '../types/lapIg';
 import type { ContentScript, ContentScriptInput } from '../types/scripts';
 
@@ -36,14 +37,31 @@ function normalizeText(text: string): string {
     .trim();
 }
 
-/** Mencocokkan naskah dengan postingan Laporan IG secara otomatis lewat post_id atau kemiripan judul. */
+/**
+ * Mencocokkan naskah dengan postingan Laporan IG:
+ * 1. Dari `ig_post_id`
+ * 2. Dari `ig_permalink` (cocokkan URL normal atau shortcode IG)
+ * 3. Fallback kemiripan judul jika link belum diisi
+ */
 export function findMatchingIgPost(
-  script: Pick<ContentScript, 'ig_post_id' | 'title'>,
+  script: Pick<ContentScript, 'ig_post_id' | 'ig_permalink' | 'title'>,
   igPosts: IgPostItem[]
 ): IgPostItem | null {
   if (script.ig_post_id) {
     const byId = igPosts.find((p) => p.post_id === script.ig_post_id);
     if (byId) return byId;
+  }
+
+  if (script.ig_permalink) {
+    const norm = normalizePermalink(script.ig_permalink);
+    const byLink = igPosts.find((p) => p.permalink && normalizePermalink(p.permalink) === norm);
+    if (byLink) return byLink;
+
+    const code = extractShortcode(script.ig_permalink);
+    if (code) {
+      const byCode = igPosts.find((p) => p.shortcode.toLowerCase() === code.toLowerCase());
+      if (byCode) return byCode;
+    }
   }
 
   const normTitle = normalizeText(script.title || '');
@@ -127,6 +145,7 @@ export async function createContentScript(
     cta: input.cta?.trim() || null,
     shoot_date: input.shoot_date || null,
     status: input.status,
+    ig_permalink: input.ig_permalink?.trim() || null,
     ig_post_id: input.ig_post_id?.trim() || null,
     created_at: now,
     updated_at: now,
@@ -149,6 +168,7 @@ export async function createContentScript(
           cta: item.cta,
           shoot_date: item.shoot_date,
           status: item.status,
+          ig_permalink: item.ig_permalink,
           ig_post_id: item.ig_post_id,
         })
         .select()
@@ -185,6 +205,7 @@ export async function updateContentScript(
     cta: input.cta?.trim() || null,
     shoot_date: input.shoot_date || null,
     status: input.status,
+    ig_permalink: input.ig_permalink?.trim() || null,
     ig_post_id: input.ig_post_id?.trim() || null,
     created_at: existing?.created_at || now,
     updated_at: now,
@@ -205,6 +226,7 @@ export async function updateContentScript(
           cta: updated.cta,
           shoot_date: updated.shoot_date,
           status: updated.status,
+          ig_permalink: updated.ig_permalink,
           ig_post_id: updated.ig_post_id,
         })
         .eq('id', id)

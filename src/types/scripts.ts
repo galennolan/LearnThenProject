@@ -17,6 +17,7 @@ export interface ContentScript {
   cta: string | null;
   shoot_date: string | null;
   status: ScriptStatus;
+  ig_permalink: string | null;
   ig_post_id: string | null;
   created_at: string;
   updated_at: string;
@@ -30,5 +31,6 @@ export interface ContentScriptInput {
   cta?: string | null;
   shoot_date?: string | null;
   status: ScriptStatus;
+  ig_permalink?: string | null;
   ig_post_id?: string | null;
 }

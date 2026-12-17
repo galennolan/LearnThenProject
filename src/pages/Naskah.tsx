@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { formatDotNumber } from '../lib/igCsvParser';
 import { isValidUrl, todayJakartaISO } from '../lib/time';
 import { listIgPosts } from '../services/lapIg';
@@ -24,7 +25,8 @@ import {
   SecondaryButton,
   TextInput,
 } from '../components/ui';
-import { ScriptModal, type ScriptModalTab } from '../components/scripts/ScriptModal';
+import { IgThumbnail } from '../components/lap-ig/IgThumbnail';
+import { ScriptModal } from '../components/scripts/ScriptModal';
 
 const STATUS_BADGE_CLS: Record<ScriptStatus, string> = {
   draft: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -47,6 +49,7 @@ function formatShootDate(dateStr: string | null): string {
 
 export default function NaskahPage() {
   const { push } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [scripts, setScripts] = useState<ContentScript[]>([]);
   const [igPosts, setIgPosts] = useState<IgPostItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,7 +61,6 @@ export default function NaskahPage() {
 
   // Modals
   const [showModal, setShowModal] = useState(false);
-  const [modalTab, setModalTab] = useState<ScriptModalTab>('script');
   const [editingScript, setEditingScript] = useState<ContentScript | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -87,6 +89,14 @@ export default function NaskahPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (searchParams.get('baru') === '1') {
+      setEditingScript(null);
+      setShowModal(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const enrichedScripts = useMemo(() => {
     return scripts.map((s) => ({
@@ -123,9 +133,8 @@ export default function NaskahPage() {
     return { total, draft, readyToShoot, shot, published, totalIgViews, syncedCount };
   }, [scripts, enrichedScripts]);
 
-  const openModal = (script: ContentScript | null, tab: ScriptModalTab = 'script') => {
+  const openModal = (script: ContentScript | null) => {
     setEditingScript(script);
-    setModalTab(tab);
     setShowModal(true);
   };
 
@@ -138,6 +147,7 @@ export default function NaskahPage() {
       cta: script.cta,
       shoot_date: script.shoot_date,
       status: nextStatus,
+      ig_permalink: script.ig_permalink,
       ig_post_id: script.ig_post_id,
     });
     setScripts((prev) => prev.map((s) => (s.id === script.id ? updated : s)));
@@ -176,6 +186,7 @@ export default function NaskahPage() {
             cta: s.cta,
             shoot_date: s.shoot_date,
             status: s.status === 'draft' || s.status === 'ready_shoot' ? 'published' : s.status,
+            ig_permalink: s.ig_permalink || match.permalink,
             ig_post_id: match.post_id,
           });
           updatedList[i] = saved;
@@ -246,7 +257,7 @@ export default function NaskahPage() {
           </SecondaryButton>
           <Button
             type="button"
-            onClick={() => openModal(null, 'script')}
+            onClick={() => openModal(null)}
             className="text-xs py-2 px-3.5"
           >
             + Naskah Baru
@@ -375,8 +386,7 @@ export default function NaskahPage() {
             const isLongBody =
               script.script_body.length > 260 || script.script_body.split('\n').length > 5;
             const isExpanded = Boolean(expandedIds[script.id]);
-            const showIgBlock =
-              Boolean(igPost) || script.status === 'shot' || script.status === 'published';
+            const igLink = igPost?.permalink || script.ig_permalink || '';
 
             return (
               <Card key={script.id} className="p-4 sm:p-5 space-y-3.5">
@@ -425,7 +435,7 @@ export default function NaskahPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => openModal(script, 'script')}
+                      onClick={() => openModal(script)}
                       className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
                     >
                       Ubah
@@ -483,72 +493,139 @@ export default function NaskahPage() {
                   </div>
                 )}
 
-                {/* Footer: Laporan IG + Tombol Lanjut Tahap */}
-                {(showIgBlock || script.status !== 'published') && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
-                    {showIgBlock ? (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 flex-1 min-w-0">
-                        <span className="text-[11px] font-medium text-slate-500">
-                          Lap. IG {igPost ? `(@${igPost.username})` : ''}
-                        </span>
-                        {igPost ? (
-                          <>
-                            <span className="font-bold tabular-nums text-indigo-600">
-                              {formatDotNumber(igPost.views)} views
+                {/* Footer: Link IG & Insight dari Lap. IG */}
+                <div className="pt-2.5 border-t border-slate-100 text-xs space-y-2.5">
+                  {igPost ? (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                      <div className="flex items-center gap-3">
+                        <IgThumbnail
+                          shortcode={igPost.shortcode}
+                          postType={igPost.post_type}
+                          title={igPost.title}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-emerald-700">
+                              Lap. IG · @{igPost.username}
                             </span>
-                            <span className="text-[11px] tabular-nums text-slate-500">
-                              ERR {igPost.errPercent}%
-                            </span>
-                            {isValidUrl(igPost.permalink) && (
+                            {igLink && isValidUrl(igLink) && (
                               <a
-                                href={igPost.permalink}
+                                href={igLink}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="font-semibold text-indigo-600 hover:underline sm:ml-auto"
+                                className="font-semibold text-indigo-600 hover:underline"
                               >
                                 Buka Postingan IG →
                               </a>
                             )}
-                          </>
-                        ) : (
-                          <span className="text-slate-400">Menunggu sinkronisasi data Lap. IG</span>
-                        )}
+                          </div>
+                          <p className="text-xs text-slate-600 truncate mt-0.5">{igPost.title}</p>
+                        </div>
                       </div>
-                    ) : (
-                      <span className="text-[11px] text-slate-400">
-                        Tahap berikutnya: lanjutkan progres saat siap.
-                      </span>
-                    )}
 
-                    {script.status === 'draft' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAdvanceStatus(script, 'ready_shoot')}
-                        className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition shrink-0"
-                      >
-                        Siap Shooting →
-                      </button>
-                    )}
-                    {script.status === 'ready_shoot' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAdvanceStatus(script, 'shot')}
-                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition shrink-0"
-                      >
-                        Sudah Shooting →
-                      </button>
-                    )}
-                    {script.status === 'shot' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAdvanceStatus(script, 'published')}
-                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition shrink-0"
-                      >
-                        Tandai Publish →
-                      </button>
-                    )}
-                  </div>
-                )}
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-2 border-t border-slate-200/80 text-[11px] tabular-nums">
+                        <div>
+                          <span className="text-slate-400 block">Views</span>
+                          <span className="font-bold text-indigo-600">
+                            {formatDotNumber(igPost.views)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Jangkauan</span>
+                          <span className="font-semibold text-slate-800">
+                            {formatDotNumber(igPost.reach)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">ERR</span>
+                          <span className="font-semibold text-amber-700">{igPost.errPercent}%</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Suka</span>
+                          <span className="font-semibold text-slate-800">
+                            {formatDotNumber(igPost.likes)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Simpan</span>
+                          <span className="font-semibold text-slate-800">
+                            {formatDotNumber(igPost.saves)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Share · Komen</span>
+                          <span className="font-semibold text-slate-800">
+                            {formatDotNumber(igPost.shares)} · {formatDotNumber(igPost.comments)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                      {igLink && isValidUrl(igLink) ? (
+                        <>
+                          <a
+                            href={igLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-indigo-600 hover:underline truncate"
+                          >
+                            Buka Postingan IG →
+                          </a>
+                          <span className="text-[11px] text-slate-500">
+                            Link tersimpan · belum ditemukan di data Lap. IG
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[11px] text-slate-400">
+                            Belum ada link IG untuk tarik views & insight.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openModal(script)}
+                            className="font-semibold text-indigo-600 hover:underline"
+                          >
+                            + Tempel Link IG
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {script.status !== 'published' && (
+                    <div className="flex justify-end">
+                      {script.status === 'draft' && (
+                        <button
+                          type="button"
+                          onClick={() => handleAdvanceStatus(script, 'ready_shoot')}
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
+                        >
+                          Siap Shooting →
+                        </button>
+                      )}
+                      {script.status === 'ready_shoot' && (
+                        <button
+                          type="button"
+                          onClick={() => handleAdvanceStatus(script, 'shot')}
+                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                        >
+                          Sudah Shooting →
+                        </button>
+                      )}
+                      {script.status === 'shot' && (
+                        <button
+                          type="button"
+                          onClick={() => handleAdvanceStatus(script, 'published')}
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
+                        >
+                          Tandai Publish →
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </Card>
             );
           })}
@@ -561,69 +638,96 @@ export default function NaskahPage() {
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3 font-semibold">Naskah</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tgl Shooting</th>
                   <th className="py-2.5 px-3 font-semibold">Status</th>
                   <th className="py-2.5 px-3 font-semibold">Link IG</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Views IG</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Views</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Jangkauan</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">ERR</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Suka · Save</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map(({ script, igPost }) => (
-                  <tr key={script.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 max-w-[240px]">
-                      <p className="font-semibold text-slate-900 truncate">{script.title}</p>
-                      {script.target_account && (
-                        <span className="text-[11px] text-slate-500">{script.target_account}</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
-                      {formatShootDate(script.shoot_date)}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                          STATUS_BADGE_CLS[script.status]
-                        }`}
-                      >
-                        {SCRIPT_STATUS_LABELS[script.status]}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {igPost?.permalink && isValidUrl(igPost.permalink) ? (
-                        <a
-                          href={igPost.permalink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-indigo-600 hover:underline font-medium"
+                {filtered.map(({ script, igPost }) => {
+                  const igLink = igPost?.permalink || script.ig_permalink || '';
+                  return (
+                    <tr key={script.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 max-w-[240px]">
+                        <div className="flex items-center gap-2.5">
+                          {igPost && (
+                            <IgThumbnail
+                              shortcode={igPost.shortcode}
+                              postType={igPost.post_type}
+                              title={igPost.title}
+                              size="sm"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">{script.title}</p>
+                            {script.shoot_date && (
+                              <span className="text-[11px] text-slate-500">
+                                {formatShootDate(script.shoot_date)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                            STATUS_BADGE_CLS[script.status]
+                          }`}
                         >
-                          Buka IG
-                        </a>
-                      ) : (
-                        <span className="text-slate-400">-</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-indigo-600 whitespace-nowrap">
-                      {igPost ? formatDotNumber(igPost.views) : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openModal(script, 'script')}
-                        className="text-slate-700 hover:underline mr-2 font-medium"
-                      >
-                        Ubah
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingId(script.id)}
-                        className="text-rose-600 hover:underline font-medium"
-                      >
-                        Hapus
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                          {SCRIPT_STATUS_LABELS[script.status]}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {igLink && isValidUrl(igLink) ? (
+                          <a
+                            href={igLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-indigo-600 hover:underline font-medium"
+                          >
+                            Buka IG
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums font-bold text-indigo-600 whitespace-nowrap">
+                        {igPost ? formatDotNumber(igPost.views) : '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {igPost ? formatDotNumber(igPost.reach) : '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-amber-700 whitespace-nowrap">
+                        {igPost ? `${igPost.errPercent}%` : '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {igPost
+                          ? `${formatDotNumber(igPost.likes)} · ${formatDotNumber(igPost.saves)}`
+                          : '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openModal(script)}
+                          className="text-slate-700 hover:underline mr-2 font-medium"
+                        >
+                          Ubah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingId(script.id)}
+                          className="text-rose-600 hover:underline font-medium"
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -634,7 +738,6 @@ export default function NaskahPage() {
       <ScriptModal
         isOpen={showModal}
         editingScript={editingScript}
-        initialTab={modalTab}
         igPosts={igPosts}
         onClose={() => {
           setShowModal(false);
