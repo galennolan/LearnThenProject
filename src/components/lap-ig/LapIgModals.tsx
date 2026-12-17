@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatDotNumber } from '../../lib/igCsvParser';
 import { previewCsvMerge } from '../../services/lapIg';
 import type { IgPostFormat, IgPostItem } from '../../types/lapIg';
+import type { ContentScript } from '../../types/scripts';
 import {
   Button,
   DangerButton,
@@ -364,12 +365,19 @@ export function ManualPostModal({
 
 interface PostPreviewModalProps {
   post: IgPostItem | null;
+  linkedScript?: ContentScript | null;
   onClose: () => void;
   onDelete: (postId: string) => Promise<void>;
 }
 
-export function PostPreviewModal({ post, onClose, onDelete }: PostPreviewModalProps) {
+export function PostPreviewModal({
+  post,
+  linkedScript,
+  onClose,
+  onDelete,
+}: PostPreviewModalProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -379,6 +387,17 @@ export function PostPreviewModal({ post, onClose, onDelete }: PostPreviewModalPr
     navigator.clipboard.writeText(post.description || '').then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  const handleCopyScript = () => {
+    if (!linkedScript) return;
+    const text = [linkedScript.title, linkedScript.hook, linkedScript.script_body, linkedScript.cta]
+      .filter(Boolean)
+      .join('\n\n');
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 1500);
     });
   };
 
@@ -541,6 +560,54 @@ export function PostPreviewModal({ post, onClose, onDelete }: PostPreviewModalPr
               <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
                 {post.description || '-'}
               </div>
+            </div>
+
+            {/* Naskah Konten Terkait */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Naskah Konten
+                </span>
+                {linkedScript && (
+                  <button
+                    type="button"
+                    onClick={handleCopyScript}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                      copiedScript
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {copiedScript ? 'Disalin' : 'Salin Naskah'}
+                  </button>
+                )}
+              </div>
+
+              {linkedScript ? (
+                <div className="max-h-52 overflow-y-auto rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-2 text-xs leading-relaxed text-slate-800">
+                  <p className="font-bold text-slate-900">{linkedScript.title}</p>
+                  {linkedScript.hook && (
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">Hook: </span>
+                      {linkedScript.hook}
+                    </p>
+                  )}
+                  <p className="whitespace-pre-wrap text-slate-800">
+                    {linkedScript.script_body || '(Isi naskah masih kosong)'}
+                  </p>
+                  {linkedScript.cta && (
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">CTA: </span>
+                      {linkedScript.cta}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs text-slate-500">
+                  Belum ada naskah yang terhubung ke postingan ini. Tempel link postingan ini di menu{' '}
+                  <span className="font-semibold text-slate-700">Naskah</span> untuk menautkannya.
+                </div>
+              )}
             </div>
 
             {/* Hashtags */}

@@ -7,7 +7,9 @@ import {
   listIgPosts,
   upsertIgPostsFromCsv,
 } from '../services/lapIg';
+import { findMatchingIgPost, listContentScripts } from '../services/scripts';
 import type { IgPostCategory, IgPostFormat, IgPostItem } from '../types/lapIg';
+import type { ContentScript } from '../types/scripts';
 import { useToast } from '../hooks/useToast';
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, SecondaryButton, SelectInput, TextInput } from '../components/ui';
 import { LapIgCharts } from '../components/lap-ig/LapIgCharts';
@@ -34,6 +36,7 @@ const PAGE_SIZE = 24;
 export default function LapIgPage() {
   const { push } = useToast();
   const [posts, setPosts] = useState<IgPostItem[]>([]);
+  const [scripts, setScripts] = useState<ContentScript[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -59,8 +62,12 @@ export default function LapIgPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await listIgPosts();
+      const [data, scriptData] = await Promise.all([
+        listIgPosts(),
+        listContentScripts(),
+      ]);
       setPosts(data);
+      setScripts(scriptData);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat laporan Instagram.');
     } finally {
@@ -229,6 +236,11 @@ export default function LapIgPage() {
 
   if (loading) return <Loading text="Memuat laporan analitik Instagram..." />;
   if (error) return <ErrorState message={error} onRetry={load} />;
+
+  const previewLinkedScript = useMemo(() => {
+    if (!previewPost) return null;
+    return scripts.find((s) => findMatchingIgPost(s, [previewPost]) !== null) ?? null;
+  }, [previewPost, scripts]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -701,6 +713,7 @@ export default function LapIgPage() {
 
       <PostPreviewModal
         post={previewPost}
+        linkedScript={previewLinkedScript}
         onClose={() => setPreviewPost(null)}
         onDelete={handleDeletePost}
       />
