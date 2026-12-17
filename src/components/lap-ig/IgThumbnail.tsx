@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { IgPostFormat } from '../../types/lapIg';
 
 interface IgThumbnailProps {
@@ -25,6 +25,11 @@ export function IgThumbnail({
   size = 'md',
 }: IgThumbnailProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [shortcode]);
+
   const src = shortcode
     ? `https://www.instagram.com/p/${encodeURIComponent(shortcode)}/media/?size=m`
     : '';

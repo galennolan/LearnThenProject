@@ -383,10 +383,13 @@ export default function NaskahPage() {
       ) : viewMode === 'cards' ? (
         <div className="space-y-3">
           {filtered.map(({ script, igPost }) => {
+            const bodyText = script.script_body || '';
             const isLongBody =
-              script.script_body.length > 260 || script.script_body.split('\n').length > 5;
+              bodyText.length > 260 || bodyText.split('\n').length > 5;
             const isExpanded = Boolean(expandedIds[script.id]);
             const igLink = igPost?.permalink || script.ig_permalink || '';
+            const statusKey: ScriptStatus =
+              script.status in SCRIPT_STATUS_LABELS ? script.status : 'draft';
 
             return (
               <Card key={script.id} className="p-4 sm:p-5 space-y-3.5">
@@ -399,10 +402,10 @@ export default function NaskahPage() {
                       </h3>
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                          STATUS_BADGE_CLS[script.status]
+                          STATUS_BADGE_CLS[statusKey]
                         }`}
                       >
-                        {SCRIPT_STATUS_LABELS[script.status]}
+                        {SCRIPT_STATUS_LABELS[statusKey]}
                       </span>
                       {script.target_account && (
                         <span className="text-xs font-medium text-slate-500">

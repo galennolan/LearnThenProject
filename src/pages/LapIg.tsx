@@ -234,13 +234,13 @@ export default function LapIgPage() {
     push('Entri konten dihapus.');
   };
 
-  if (loading) return <Loading text="Memuat laporan analitik Instagram..." />;
-  if (error) return <ErrorState message={error} onRetry={load} />;
-
   const previewLinkedScript = useMemo(() => {
     if (!previewPost) return null;
     return scripts.find((s) => findMatchingIgPost(s, [previewPost]) !== null) ?? null;
   }, [previewPost, scripts]);
+
+  if (loading) return <Loading text="Memuat laporan analitik Instagram..." />;
+  if (error) return <ErrorState message={error} onRetry={load} />;
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">

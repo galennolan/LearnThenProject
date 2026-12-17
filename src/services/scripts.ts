@@ -59,7 +59,9 @@ export function findMatchingIgPost(
 
     const code = extractShortcode(script.ig_permalink);
     if (code) {
-      const byCode = igPosts.find((p) => p.shortcode.toLowerCase() === code.toLowerCase());
+      const byCode = igPosts.find(
+        (p) => (p.shortcode || '').toLowerCase() === code.toLowerCase()
+      );
       if (byCode) return byCode;
     }
   }
