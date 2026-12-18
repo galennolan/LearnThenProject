@@ -29,6 +29,42 @@ function isTableMissingError(error: unknown): boolean {
   return code === '42P01' || msg.includes('relation') || msg.includes('does not exist');
 }
 
+function isMissingColumnError(error: unknown, column: string): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const msg = (error as { message?: string; details?: string }).message?.toLowerCase() ?? '';
+  const code = (error as { code?: string }).code ?? '';
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    (msg.includes(column.toLowerCase()) && (msg.includes('column') || msg.includes('schema cache')))
+  );
+}
+
+/**
+ * Format naskah & acuan visualisasi menjadi teks terstruktur yang siap disalin ke AI.
+ */
+export function formatScriptForAi(
+  script: Pick<ContentScript, 'title' | 'hook' | 'script_body' | 'cta' | 'visual_reference'>
+): string {
+  const parts: string[] = [];
+  if (script.title?.trim()) parts.push(`Judul Konten:\n${script.title.trim()}`);
+  if (script.hook?.trim()) parts.push(`Hook:\n${script.hook.trim()}`);
+  if (script.script_body?.trim()) parts.push(`Isi Naskah:\n${script.script_body.trim()}`);
+  if (script.cta?.trim()) parts.push(`CTA:\n${script.cta.trim()}`);
+  if (script.visual_reference?.trim()) {
+    parts.push(`Acuan Visualisasi:\n${script.visual_reference.trim()}`);
+  }
+  return parts.join('\n\n');
+}
+
+function normalizeScript(raw: ContentScript, fallbackVisualRef?: string | null): ContentScript {
+  const hasVisualCol = Object.prototype.hasOwnProperty.call(raw, 'visual_reference');
+  return {
+    ...raw,
+    visual_reference: hasVisualCol ? (raw.visual_reference ?? null) : (fallbackVisualRef ?? null),
+  };
+}
+
 function normalizeText(text: string): string {
   return text
     .toLowerCase()
@@ -112,7 +148,10 @@ export async function listContentScripts(): Promise<ContentScript[]> {
       .order('created_at', { ascending: false });
 
     if (!error && Array.isArray(data)) {
-      const remote = data as ContentScript[];
+      const localMap = new Map(local.map((s) => [s.id, s]));
+      const remote = (data as ContentScript[]).map((row) =>
+        normalizeScript(row, localMap.get(row.id)?.visual_reference ?? null)
+      );
       writeLocal(remote);
       return remote;
     }
@@ -144,6 +183,7 @@ export async function createContentScript(
     target_account: input.target_account?.trim() || null,
     hook: input.hook?.trim() || null,
     script_body: input.script_body.trim(),
+    visual_reference: input.visual_reference?.trim() || null,
     cta: input.cta?.trim() || null,
     shoot_date: input.shoot_date || null,
     status: input.status,
@@ -158,26 +198,38 @@ export async function createContentScript(
 
   try {
     if (userId !== 'local') {
-      const { data, error } = await supabase
+      const basePayload = {
+        id: item.id,
+        user_id: userId,
+        title: item.title,
+        target_account: item.target_account,
+        hook: item.hook,
+        script_body: item.script_body,
+        cta: item.cta,
+        shoot_date: item.shoot_date,
+        status: item.status,
+        ig_permalink: item.ig_permalink,
+        ig_post_id: item.ig_post_id,
+      };
+
+      let { data, error } = await supabase
         .from('content_scripts')
-        .insert({
-          id: item.id,
-          user_id: userId,
-          title: item.title,
-          target_account: item.target_account,
-          hook: item.hook,
-          script_body: item.script_body,
-          cta: item.cta,
-          shoot_date: item.shoot_date,
-          status: item.status,
-          ig_permalink: item.ig_permalink,
-          ig_post_id: item.ig_post_id,
-        })
+        .insert({ ...basePayload, visual_reference: item.visual_reference })
         .select()
         .single();
 
+      if (error && isMissingColumnError(error, 'visual_reference')) {
+        const retry = await supabase
+          .from('content_scripts')
+          .insert(basePayload)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (!error && data) {
-        const saved = data as ContentScript;
+        const saved = normalizeScript(data as ContentScript, item.visual_reference);
         writeLocal([saved, ...local]);
         return saved;
       }
@@ -204,6 +256,7 @@ export async function updateContentScript(
     target_account: input.target_account?.trim() || null,
     hook: input.hook?.trim() || null,
     script_body: input.script_body.trim(),
+    visual_reference: input.visual_reference?.trim() || null,
     cta: input.cta?.trim() || null,
     shoot_date: input.shoot_date || null,
     status: input.status,
@@ -218,25 +271,38 @@ export async function updateContentScript(
   try {
     const { data: auth } = await supabase.auth.getUser();
     if (auth?.user?.id) {
-      const { data, error } = await supabase
+      const basePayload = {
+        title: updated.title,
+        target_account: updated.target_account,
+        hook: updated.hook,
+        script_body: updated.script_body,
+        cta: updated.cta,
+        shoot_date: updated.shoot_date,
+        status: updated.status,
+        ig_permalink: updated.ig_permalink,
+        ig_post_id: updated.ig_post_id,
+      };
+
+      let { data, error } = await supabase
         .from('content_scripts')
-        .update({
-          title: updated.title,
-          target_account: updated.target_account,
-          hook: updated.hook,
-          script_body: updated.script_body,
-          cta: updated.cta,
-          shoot_date: updated.shoot_date,
-          status: updated.status,
-          ig_permalink: updated.ig_permalink,
-          ig_post_id: updated.ig_post_id,
-        })
+        .update({ ...basePayload, visual_reference: updated.visual_reference })
         .eq('id', id)
         .select()
         .single();
 
+      if (error && isMissingColumnError(error, 'visual_reference')) {
+        const retry = await supabase
+          .from('content_scripts')
+          .update(basePayload)
+          .eq('id', id)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (!error && data) {
-        const saved = data as ContentScript;
+        const saved = normalizeScript(data as ContentScript, updated.visual_reference);
         writeLocal(local.map((s) => (s.id === id ? saved : s)));
         return saved;
       }

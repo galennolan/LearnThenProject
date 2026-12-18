@@ -4,6 +4,7 @@ import { getClosingIn7DaysAfterPost } from '../../services/closing';
 import { previewCsvMerge } from '../../services/lapIg';
 import type { ClosingOrderItem } from '../../types/closing';
 import type { IgPostFormat, IgPostItem } from '../../types/lapIg';
+import { formatScriptForAi } from '../../services/scripts';
 import type { ContentScript } from '../../types/scripts';
 import {
   Button,
@@ -399,9 +400,7 @@ export function PostPreviewModal({
 
   const handleCopyScript = () => {
     if (!linkedScript) return;
-    const text = [linkedScript.title, linkedScript.hook, linkedScript.script_body, linkedScript.cta]
-      .filter(Boolean)
-      .join('\n\n');
+    const text = formatScriptForAi(linkedScript);
     navigator.clipboard.writeText(text).then(() => {
       setCopiedScript(true);
       setTimeout(() => setCopiedScript(false), 1500);
@@ -652,6 +651,16 @@ export function PostPreviewModal({
                       <span className="font-semibold text-slate-900">CTA: </span>
                       {linkedScript.cta}
                     </p>
+                  )}
+                  {linkedScript.visual_reference && (
+                    <div className="pt-2 border-t border-indigo-200/70 space-y-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">
+                        Acuan Visualisasi (Teks AI)
+                      </p>
+                      <p className="whitespace-pre-wrap text-slate-800">
+                        {linkedScript.visual_reference}
+                      </p>
+                    </div>
                   )}
                 </div>
               ) : (

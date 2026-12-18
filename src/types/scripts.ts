@@ -14,6 +14,7 @@ export interface ContentScript {
   target_account: string | null;
   hook: string | null;
   script_body: string;
+  visual_reference: string | null;
   cta: string | null;
   shoot_date: string | null;
   status: ScriptStatus;
@@ -28,6 +29,7 @@ export interface ContentScriptInput {
   target_account?: string | null;
   hook?: string | null;
   script_body: string;
+  visual_reference?: string | null;
   cta?: string | null;
   shoot_date?: string | null;
   status: ScriptStatus;

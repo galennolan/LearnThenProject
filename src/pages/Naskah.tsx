@@ -7,6 +7,7 @@ import {
   createContentScript,
   deleteContentScript,
   findMatchingIgPost,
+  formatScriptForAi,
   listContentScripts,
   updateContentScript,
 } from '../services/scripts';
@@ -111,8 +112,8 @@ export default function NaskahPage() {
       if (statusFilter !== 'ALL' && script.status !== statusFilter) return false;
       if (q) {
         const hay = `${script.title} ${script.hook || ''} ${script.script_body} ${
-          script.target_account || ''
-        }`.toLowerCase();
+          script.visual_reference || ''
+        } ${script.target_account || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -144,6 +145,7 @@ export default function NaskahPage() {
       target_account: script.target_account,
       hook: script.hook,
       script_body: script.script_body,
+      visual_reference: script.visual_reference,
       cta: script.cta,
       shoot_date: script.shoot_date,
       status: nextStatus,
@@ -183,6 +185,7 @@ export default function NaskahPage() {
             target_account: s.target_account,
             hook: s.hook,
             script_body: s.script_body,
+            visual_reference: s.visual_reference,
             cta: s.cta,
             shoot_date: s.shoot_date,
             status: s.status === 'draft' || s.status === 'ready_shoot' ? 'published' : s.status,
@@ -219,13 +222,20 @@ export default function NaskahPage() {
   };
 
   const handleCopyScript = (script: ContentScript) => {
-    const parts = [script.title];
-    if (script.hook) parts.push(`Hook:\n${script.hook}`);
-    if (script.script_body) parts.push(`Naskah:\n${script.script_body}`);
-    if (script.cta) parts.push(`CTA:\n${script.cta}`);
-    navigator.clipboard.writeText(parts.join('\n\n')).then(() => {
+    const text = formatScriptForAi(script);
+    navigator.clipboard.writeText(text).then(() => {
       setCopiedId(script.id);
       setTimeout(() => setCopiedId((prev) => (prev === script.id ? null : prev)), 1500);
+    });
+  };
+
+  const handleCopyVisual = (script: ContentScript) => {
+    const text = (script.visual_reference || '').trim();
+    if (!text) return;
+    const key = `${script.id}:visual`;
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedId(key);
+      setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 1500);
     });
   };
 
@@ -340,7 +350,7 @@ export default function NaskahPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
           <div className="flex-1 sm:max-w-sm">
             <TextInput
-              placeholder="Cari judul, hook, atau isi naskah..."
+              placeholder="Cari judul, isi naskah, atau acuan visualisasi..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="py-2 text-xs"
@@ -387,6 +397,11 @@ export default function NaskahPage() {
             const isLongBody =
               bodyText.length > 260 || bodyText.split('\n').length > 5;
             const isExpanded = Boolean(expandedIds[script.id]);
+            const visualText = script.visual_reference || '';
+            const isLongVisual =
+              visualText.length > 240 || visualText.split('\n').length > 4;
+            const visualExpandKey = `${script.id}:visual`;
+            const isVisualExpanded = Boolean(expandedIds[visualExpandKey]);
             const igLink = igPost?.permalink || script.ig_permalink || '';
             const statusKey: ScriptStatus =
               script.status in SCRIPT_STATUS_LABELS ? script.status : 'draft';
@@ -431,10 +446,11 @@ export default function NaskahPage() {
                       className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                         copiedId === script.id
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          : 'border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100/70'
                       }`}
+                      title="Salin judul, naskah, dan acuan visualisasi siap tempel ke AI"
                     >
-                      {copiedId === script.id ? 'Disalin' : 'Salin'}
+                      {copiedId === script.id ? 'Disalin' : 'Salin ke AI'}
                     </button>
                     <button
                       type="button"
@@ -453,8 +469,8 @@ export default function NaskahPage() {
                   </div>
                 </div>
 
-                {/* Hook & Isi Naskah */}
-                {(script.hook || script.script_body || script.cta) && (
+                {/* Hook, Isi Naskah & Acuan Visualisasi */}
+                {(script.hook || script.script_body || script.cta || script.visual_reference) && (
                   <div className="space-y-2.5 text-sm">
                     {script.hook && (
                       <p className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-800">
@@ -492,6 +508,47 @@ export default function NaskahPage() {
                         <span className="font-semibold text-slate-700">CTA: </span>
                         {script.cta}
                       </p>
+                    )}
+                    {script.visual_reference && (
+                      <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">
+                            Acuan Visualisasi (Teks AI)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyVisual(script)}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                              copiedId === `${script.id}:visual`
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                            }`}
+                          >
+                            {copiedId === `${script.id}:visual` ? 'Disalin' : 'Salin Acuan'}
+                          </button>
+                        </div>
+                        <p
+                          className={`text-xs leading-relaxed text-slate-800 whitespace-pre-wrap ${
+                            isLongVisual && !isVisualExpanded ? 'line-clamp-4' : ''
+                          }`}
+                        >
+                          {script.visual_reference}
+                        </p>
+                        {isLongVisual && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedIds((prev) => ({
+                                ...prev,
+                                [visualExpandKey]: !prev[visualExpandKey],
+                              }))
+                            }
+                            className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
+                          >
+                            {isVisualExpanded ? 'Ringkas acuan' : 'Baca selengkapnya'}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -667,11 +724,16 @@ export default function NaskahPage() {
                           )}
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-900 truncate">{script.title}</p>
-                            {script.shoot_date && (
-                              <span className="text-[11px] text-slate-500">
-                                {formatShootDate(script.shoot_date)}
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                              {script.shoot_date && (
+                                <span>{formatShootDate(script.shoot_date)}</span>
+                              )}
+                              {script.visual_reference && (
+                                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                                  Acuan Visual
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -713,6 +775,16 @@ export default function NaskahPage() {
                           : '-'}
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyScript(script)}
+                          className={`hover:underline mr-2 font-medium ${
+                            copiedId === script.id ? 'text-emerald-700' : 'text-indigo-600'
+                          }`}
+                          title="Salin naskah & acuan visualisasi untuk AI"
+                        >
+                          {copiedId === script.id ? 'Disalin' : 'Salin AI'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => openModal(script)}

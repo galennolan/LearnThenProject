@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDotNumber } from '../../lib/igCsvParser';
 import { isValidUrl, todayJakartaISO } from '../../lib/time';
-import { findMatchingIgPost } from '../../services/scripts';
+import { findMatchingIgPost, formatScriptForAi } from '../../services/scripts';
 import type { IgPostItem } from '../../types/lapIg';
 import type { ContentScript, ContentScriptInput, ScriptStatus } from '../../types/scripts';
 import { SCRIPT_STATUS_LABELS } from '../../types/scripts';
@@ -25,24 +25,29 @@ export function ScriptModal({
 }: ScriptModalProps) {
   const [title, setTitle] = useState('');
   const [scriptBody, setScriptBody] = useState('');
+  const [visualReference, setVisualReference] = useState('');
   const [igPermalink, setIgPermalink] = useState('');
   const [shootDate, setShootDate] = useState(todayJakartaISO());
   const [status, setStatus] = useState<ScriptStatus>('draft');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [copiedAi, setCopiedAi] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setErr('');
+    setCopiedAi(false);
     if (editingScript) {
       setTitle(editingScript.title);
       setScriptBody(editingScript.script_body || '');
+      setVisualReference(editingScript.visual_reference || '');
       setIgPermalink(editingScript.ig_permalink || '');
       setShootDate(editingScript.shoot_date || '');
       setStatus(editingScript.status);
     } else {
       setTitle('');
       setScriptBody('');
+      setVisualReference('');
       setIgPermalink('');
       setShootDate(todayJakartaISO());
       setStatus('draft');
@@ -88,6 +93,7 @@ export function ScriptModal({
           target_account: matchedIgPost?.username ? `@${matchedIgPost.username}` : editingScript?.target_account || null,
           hook: editingScript?.hook || null,
           script_body: scriptBody.trim(),
+          visual_reference: visualReference.trim() || null,
           cta: editingScript?.cta || null,
           shoot_date: shootDate || null,
           status: nextStatus,
@@ -145,6 +151,49 @@ export function ScriptModal({
               onChange={(e) => setScriptBody(e.target.value)}
             />
           </Field>
+
+          <Field
+            label="Acuan Visualisasi (Teks untuk AI · Opsional)"
+            hint="Tulis arahan visual, scene, diagram, atau gaya animasi dalam bentuk teks agar siap disalin ke AI."
+          >
+            <TextArea
+              rows={4}
+              placeholder="cth: Scene 1 (0-3 dtk): Tampilkan teks besar + diagram alur token. Gaya visual: bersih, kontras tinggi, animasi panah bertahap..."
+              value={visualReference}
+              onChange={(e) => setVisualReference(e.target.value)}
+            />
+          </Field>
+
+          {(title.trim() || scriptBody.trim() || visualReference.trim()) && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/40 px-3 py-2">
+              <span className="text-[11px] text-slate-600">
+                Salin gabungan judul, isi naskah, dan acuan visualisasi siap tempel ke AI.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const text = formatScriptForAi({
+                    title,
+                    hook: editingScript?.hook || null,
+                    script_body: scriptBody,
+                    cta: editingScript?.cta || null,
+                    visual_reference: visualReference,
+                  });
+                  navigator.clipboard.writeText(text).then(() => {
+                    setCopiedAi(true);
+                    setTimeout(() => setCopiedAi(false), 1500);
+                  });
+                }}
+                className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                  copiedAi
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                }`}
+              >
+                {copiedAi ? 'Disalin' : 'Salin ke AI'}
+              </button>
+            </div>
+          )}
 
           <Field
             label="Link Postingan IG (Opsional)"
