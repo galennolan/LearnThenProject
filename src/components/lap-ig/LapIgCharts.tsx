@@ -12,26 +12,43 @@ import {
   Legend,
 } from 'recharts';
 import { formatDotNumber } from '../../lib/igCsvParser';
-import type { IgAnalyticsSummary, IgPostCategory } from '../../types/lapIg';
+import type { ClosingAnalytics } from '../../types/closing';
+import type { IgAnalyticsSummary, IgPostCategory, IgPostItem } from '../../types/lapIg';
 import { Card } from '../ui';
 
 interface LapIgChartsProps {
   analytics: IgAnalyticsSummary;
+  closingAnalytics?: ClosingAnalytics;
   activeCategory: IgPostCategory | 'ALL';
   activeSearch: string;
   onSelectCategory: (cat: IgPostCategory) => void;
   onSelectHashtag: (tag: string) => void;
+  onSelectPost?: (post: IgPostItem) => void;
 }
 
-type ChartTab = 'monthly' | 'format' | 'category' | 'timing';
+type ChartTab = 'monthly' | 'closing' | 'format' | 'category' | 'timing';
 
-function IgChartTooltip({ active, payload, label }: any) {
+interface ChartTooltipEntry {
+  dataKey?: string;
+  value?: number | string;
+  name?: string;
+  color?: string;
+  fill?: string;
+}
+
+interface IgChartTooltipProps {
+  active?: boolean;
+  payload?: ChartTooltipEntry[];
+  label?: string;
+}
+
+function IgChartTooltip({ active, payload, label }: IgChartTooltipProps) {
   if (!active || !payload || !payload.length) return null;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm text-xs space-y-1.5 min-w-[180px]">
       <p className="font-bold text-slate-900 border-b border-slate-100 pb-1">{label}</p>
-      {payload.map((entry: any, idx: number) => {
+      {payload.map((entry, idx) => {
         const isPercent =
           entry.dataKey === 'errPercent' || entry.dataKey === 'avgErrPercent';
         const val = Number(entry.value) || 0;
@@ -56,12 +73,23 @@ function IgChartTooltip({ active, payload, label }: any) {
 
 export function LapIgCharts({
   analytics,
+  closingAnalytics,
   activeCategory,
   activeSearch,
   onSelectCategory,
   onSelectHashtag,
+  onSelectPost,
 }: LapIgChartsProps) {
   const [tab, setTab] = useState<ChartTab>('monthly');
+
+  const monthlyClosingMap = new Map<string, number>();
+  for (const m of closingAnalytics?.monthlyTrend ?? []) {
+    monthlyClosingMap.set(m.monthKey, m.orders);
+  }
+  const monthlyWithClosing = analytics.monthlyTrend.map((m) => ({
+    ...m,
+    closings: monthlyClosingMap.get(m.monthKey) ?? 0,
+  }));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -79,6 +107,7 @@ export function LapIgCharts({
             {(
               [
                 { id: 'monthly', label: 'Tren Bulanan' },
+                { id: 'closing', label: 'Kontribusi Closing' },
                 { id: 'format', label: 'Format' },
                 { id: 'category', label: 'Kategori Topik' },
                 { id: 'timing', label: 'Waktu & Durasi' },
@@ -108,7 +137,7 @@ export function LapIgCharts({
           <div className="h-72 sm:h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart
-                data={analytics.monthlyTrend}
+                data={monthlyWithClosing}
                 margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
@@ -166,8 +195,103 @@ export function LapIgCharts({
                   strokeWidth={2.5}
                   dot={{ r: 3 }}
                 />
+                {closingAnalytics && closingAnalytics.totalOrders > 0 && (
+                  <Line
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey="closings"
+                    name="Closing"
+                    stroke="#059669"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5 }}
+                  />
+                )}
               </ComposedChart>
             </ResponsiveContainer>
+          </div>
+        ) : tab === 'closing' ? (
+          <div className="space-y-4">
+            {!closingAnalytics || closingAnalytics.totalOrders === 0 ? (
+              <div className="h-64 flex items-center justify-center text-center text-xs text-slate-500 px-4">
+                Belum ada data closing pada rentang tanggal ini. Upload file `.xls` Sociabuzz di tab &ldquo;Closing &amp; Produk&rdquo; untuk melihat hubungan konten dan tanggal closing.
+              </div>
+            ) : (
+              <>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart
+                      data={closingAnalytics.dailyTimeline}
+                      margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                      <XAxis
+                        dataKey="dateLabel"
+                        tick={{ fontSize: 11, fill: '#475569' }}
+                        axisLine={{ stroke: '#cbd5e1' }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip content={<IgChartTooltip />} />
+                      <Legend
+                        verticalAlign="top"
+                        height={30}
+                        formatter={(v) => <span className="text-xs text-slate-700">{v}</span>}
+                      />
+                      <Bar
+                        dataKey="orders"
+                        name="Jumlah Closing"
+                        fill="#059669"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={28}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="contributingPosts"
+                        name="Konten Terindikasi (≤7 Hari)"
+                        stroke="#4f46e5"
+                        strokeWidth={2}
+                        dot={{ r: 3 }}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+
+                {closingAnalytics.workingVideos.length > 0 && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <p className="text-xs font-semibold text-slate-700">
+                      Konten Terindikasi Berkontribusi terhadap Closing (Periode Terpilih):
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {closingAnalytics.workingVideos.slice(0, 6).map((item) => (
+                        <button
+                          key={item.post.post_id}
+                          type="button"
+                          onClick={() => onSelectPost?.(item.post)}
+                          className="rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-indigo-50/60 px-3 py-2 text-left text-xs transition"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-emerald-700">
+                              {item.closingCount} closing ({item.closingDates.join(', ')})
+                            </span>
+                            <span className="font-bold tabular-nums text-indigo-600 shrink-0">
+                              {formatDotNumber(item.post.views)} views
+                            </span>
+                          </div>
+                          <p className="text-slate-800 font-medium truncate mt-0.5">
+                            {item.post.title}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         ) : tab === 'format' ? (
           <div className="space-y-4">

@@ -1,0 +1,284 @@
+<table border="1">
+					<tr>
+						<th>Tanggal</th>
+						<th>Terjual</th>
+						<th>Harga</th>
+						<th>Pembeli</th>
+						<th>Kontak</th>
+					</tr><tr>
+						 <td>14 Desember 2026 21:16 WIB</td>
+						 <td>Deep Learning CORE</td>
+						 <td>54,000</td>
+						 <td>Triawan</td>
+						 <td>matriawan@gmail.com </td>
+					  </tr><tr>
+						 <td>14 Desember 2026 21:07 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Triawan</td>
+						 <td>matriawan@gmail.com </td>
+					  </tr><tr>
+						 <td>02 Desember 2026 11:30 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Wildan Adji Nugroho</td>
+						 <td>wildanadji@gmail.com </td>
+					  </tr><tr>
+						 <td>28 November 2026 20:08 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Rizki Pandiwa</td>
+						 <td>pandiwarizki.rp@gmail.com </td>
+					  </tr><tr>
+						 <td>01 April 2026 22:08 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Tumpal Divito Siregar</td>
+						 <td>tumpaldivitosrg@gmail.com </td>
+					  </tr><tr>
+						 <td>20 Maret 2026 23:10 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Sigit</td>
+						 <td>git35053@gmail.com </td>
+					  </tr><tr>
+						 <td>20 Maret 2026 17:29 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>wandy purnomo</td>
+						 <td>wandypurnomo92@gmail.com </td>
+					  </tr><tr>
+						 <td>12 Februari 2026 15:24 WIB</td>
+						 <td>BERT CORE</td>
+						 <td>61,000</td>
+						 <td>Rida Alkausar Hardi</td>
+						 <td>ridaalkausarhardi@gmail.com </td>
+					  </tr><tr>
+						 <td>10 Januari 2026 17:56 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Zhidex</td>
+						 <td>Zhidex17@gmail.com </td>
+					  </tr><tr>
+						 <td>04 Januari 2026 14:28 WIB</td>
+						 <td>Deep Learning CORE</td>
+						 <td>54,000</td>
+						 <td>Hamdan</td>
+						 <td>hamdangani@atim.ac.id </td>
+					  </tr><tr>
+						 <td>07 Oktober 2025 05:54 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Melani Alexandria</td>
+						 <td>melani.connect@gmail.com </td>
+					  </tr><tr>
+						 <td>30 September 2025 10:11 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Nurul Aziz Eka Putra</td>
+						 <td>Nurulaziz2004@gmail.com </td>
+					  </tr><tr>
+						 <td>07 September 2025 11:23 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Daffa hermanto</td>
+						 <td>agushermanto@mail.co.id </td>
+					  </tr><tr>
+						 <td>07 September 2025 11:18 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Daffa hermanto</td>
+						 <td>agushermanto@mail.co.id </td>
+					  </tr><tr>
+						 <td>30 Agustus 2025 15:45 WIB</td>
+						 <td>BERT CORE</td>
+						 <td>61,000</td>
+						 <td>Ika Kemala</td>
+						 <td>ikakemalasa@gmail.com </td>
+					  </tr><tr>
+						 <td>09 Agustus 2025 13:39 WIB</td>
+						 <td>Visualisasi Data dengan python</td>
+						 <td>15,000</td>
+						 <td>Agha Anggara Pratamaditya</td>
+						 <td>a2pd.osd@gmail.com </td>
+					  </tr><tr>
+						 <td>05 Agustus 2025 10:43 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Azim</td>
+						 <td>budazimbud@gmail.com </td>
+					  </tr><tr>
+						 <td>29 Juli 2025 19:57 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Agha Anggara Pratamaditya</td>
+						 <td>a2pd.osd@gmail.com </td>
+					  </tr><tr>
+						 <td>14 Juli 2025 22:30 WIB</td>
+						 <td>BERT CORE</td>
+						 <td>61,000</td>
+						 <td>muhamad jafar</td>
+						 <td>jafarbinsugeng@gmail.com </td>
+					  </tr><tr>
+						 <td>14 Juli 2025 00:19 WIB</td>
+						 <td>BERT CORE</td>
+						 <td>61,000</td>
+						 <td>Someone</td>
+						 <td>dwipaskah037@gmail.com </td>
+					  </tr><tr>
+						 <td>11 Juli 2025 18:36 WIB</td>
+						 <td>Analisis dan Visualisasi Data dengan R</td>
+						 <td>10,000</td>
+						 <td>Erick Maulana Pratama</td>
+						 <td>erickmaulanapratama@gmail.com </td>
+					  </tr><tr>
+						 <td>10 Juli 2025 15:25 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Alex</td>
+						 <td>alexgaming2120@gmail.com </td>
+					  </tr><tr>
+						 <td>05 Juli 2025 20:42 WIB</td>
+						 <td>BERT CORE</td>
+						 <td>61,000</td>
+						 <td>Fransiskus Ricardo</td>
+						 <td>satriakipang@gmail.com </td>
+					  </tr><tr>
+						 <td>29 Mei 2025 18:13 WIB</td>
+						 <td>Analisis dan Visualisasi Data dengan R</td>
+						 <td>10,000</td>
+						 <td>Fransiskus Ricardo</td>
+						 <td>satriakipang@gmail.com </td>
+					  </tr><tr>
+						 <td>29 Mei 2025 18:10 WIB</td>
+						 <td>Visualisasi Data dengan python</td>
+						 <td>15,000</td>
+						 <td>Fransiskus Ricardo</td>
+						 <td>satriakipang@gmail.com </td>
+					  </tr><tr>
+						 <td>29 Mei 2025 18:08 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Fransiskus Ricardo</td>
+						 <td>satriakipang@gmail.com </td>
+					  </tr><tr>
+						 <td>29 Mei 2025 18:06 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Fransiskus Ricardo</td>
+						 <td>satriakipang@gmail.com </td>
+					  </tr><tr>
+						 <td>29 Mei 2025 18:02 WIB</td>
+						 <td>Deep Learning CORE</td>
+						 <td>54,000</td>
+						 <td>Fransiskus Ricardo</td>
+						 <td>satriakipang@gmail.com </td>
+					  </tr><tr>
+						 <td>01 Mei 2025 19:55 WIB</td>
+						 <td>Visualisasi Data dengan python</td>
+						 <td>15,000</td>
+						 <td>Sigit Boworaharjo</td>
+						 <td>kangteknisi@gmail.com </td>
+					  </tr><tr>
+						 <td>01 Mei 2025 19:48 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Sigit Boworaharjo</td>
+						 <td>kangteknisi@gmail.com </td>
+					  </tr><tr>
+						 <td>25 April 2025 16:38 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Rizki Helmi</td>
+						 <td>rizkihelmi1008@gmail.com </td>
+					  </tr><tr>
+						 <td>25 April 2025 14:16 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Spn</td>
+						 <td>sasiji.prabu@gmail.com </td>
+					  </tr><tr>
+						 <td>25 April 2025 14:15 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Spn</td>
+						 <td>sasiji.prabu@gmail.com </td>
+					  </tr><tr>
+						 <td>25 April 2025 14:12 WIB</td>
+						 <td>Deep Learning CORE</td>
+						 <td>54,000</td>
+						 <td>Spn</td>
+						 <td>sasiji.prabu@gmail.com </td>
+					  </tr><tr>
+						 <td>24 April 2025 21:41 WIB</td>
+						 <td>Visualisasi Data dengan python</td>
+						 <td>15,000</td>
+						 <td>Spn</td>
+						 <td>sasiji.prabu@gmail.com </td>
+					  </tr><tr>
+						 <td>17 April 2025 08:51 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Hana</td>
+						 <td>hana.syafi.raihan@mail.ugm.ac.id </td>
+					  </tr><tr>
+						 <td>13 April 2025 16:03 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Bagus</td>
+						 <td>bagusanindito41@gmail.com </td>
+					  </tr><tr>
+						 <td>08 April 2025 10:22 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Lutfi</td>
+						 <td>hmdlthf@gmail.com </td>
+					  </tr><tr>
+						 <td>26 Maret 2025 12:06 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>reihannudin</td>
+						 <td>reihannudin24@gmail.com </td>
+					  </tr><tr>
+						 <td>19 Maret 2025 16:42 WIB</td>
+						 <td>Regresi Linear CORE</td>
+						 <td>15,000</td>
+						 <td>Martinus Lukas </td>
+						 <td>martinus.lukas@gmail.com </td>
+					  </tr><tr>
+						 <td>19 Maret 2025 16:39 WIB</td>
+						 <td>Visualisasi Data dengan python</td>
+						 <td>15,000</td>
+						 <td>Martinus Lukas </td>
+						 <td>martinus.lukas@gmail.com </td>
+					  </tr><tr>
+						 <td>19 Maret 2025 16:36 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Martinus Lukas </td>
+						 <td>martinus.lukas@gmail.com </td>
+					  </tr><tr>
+						 <td>14 Maret 2025 13:15 WIB</td>
+						 <td>Visualisasi Data dengan python</td>
+						 <td>15,000</td>
+						 <td>Ubay Dillah</td>
+						 <td>ubaydillah1737@gmail.com </td>
+					  </tr><tr>
+						 <td>02 Maret 2025 01:20 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Gung Nanda</td>
+						 <td>gn.nanda0@gmail.com </td>
+					  </tr><tr>
+						 <td>12 Februari 2025 09:10 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Diki</td>
+						 <td>andreandicky022@gmail.com </td>
+					  </tr><tr>
+						 <td>07 Februari 2025 16:48 WIB</td>
+						 <td>Machine Learning CORE</td>
+						 <td>49,000</td>
+						 <td>Misbahul Muttaqin</td>
+						 <td>misbahulmuttaqin395@gmail.com </td>
+					  </tr></table>

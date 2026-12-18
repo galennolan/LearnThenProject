@@ -8,12 +8,20 @@ import {
   upsertIgPostsFromCsv,
 } from '../services/lapIg';
 import { findMatchingIgPost, listContentScripts } from '../services/scripts';
+import {
+  computeClosingAnalytics,
+  getClosingIn7DaysAfterPost,
+  listClosingOrders,
+  matchesPeriodFilter,
+} from '../services/closing';
+import type { ClosingOrderItem } from '../types/closing';
 import type { IgPostCategory, IgPostFormat, IgPostItem } from '../types/lapIg';
 import type { ContentScript } from '../types/scripts';
 import { useToast } from '../hooks/useToast';
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, SecondaryButton, SelectInput, TextInput } from '../components/ui';
 import { LapIgCharts } from '../components/lap-ig/LapIgCharts';
 import { AiContentCompass } from '../components/lap-ig/AiContentCompass';
+import { LapIgClosingTab } from '../components/lap-ig/LapIgClosingTab';
 import { IgThumbnail } from '../components/lap-ig/IgThumbnail';
 import {
   CsvUploadModal,
@@ -33,15 +41,23 @@ type SortBy =
 
 const PAGE_SIZE = 24;
 
+function formatDuration(sec: number): string {
+  if (!sec || sec <= 0) return '';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export default function LapIgPage() {
   const { push } = useToast();
   const [posts, setPosts] = useState<IgPostItem[]>([]);
   const [scripts, setScripts] = useState<ContentScript[]>([]);
+  const [closingOrders, setClosingOrders] = useState<ClosingOrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   // Section Tabs
-  const [activeSection, setActiveSection] = useState<'analytics' | 'compass'>('analytics');
+  const [activeSection, setActiveSection] = useState<'analytics' | 'compass' | 'closing'>('analytics');
 
   // Account & Filter State
   const [selectedAccount, setSelectedAccount] = useState<string>('ALL');
@@ -62,12 +78,14 @@ export default function LapIgPage() {
     setLoading(true);
     setError('');
     try {
-      const [data, scriptData] = await Promise.all([
+      const [data, scriptData, closingData] = await Promise.all([
         listIgPosts(),
         listContentScripts(),
+        listClosingOrders(),
       ]);
       setPosts(data);
       setScripts(scriptData);
+      setClosingOrders(closingData);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat laporan Instagram.');
     } finally {
@@ -102,8 +120,11 @@ export default function LapIgPage() {
       if (selectedAccount !== 'ALL' && p.username !== selectedAccount) continue;
       map.set(p.publishedMonthKey, p.publishedMonthLabel);
     }
+    for (const o of closingOrders) {
+      map.set(o.soldMonthKey, o.soldMonthLabel);
+    }
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [posts, selectedAccount]);
+  }, [posts, closingOrders, selectedAccount]);
 
   const yearOptions = useMemo(() => {
     const set = new Set<string>();
@@ -112,8 +133,12 @@ export default function LapIgPage() {
       const yr = p.publishedMonthKey.slice(0, 4);
       if (/^\d{4}$/.test(yr)) set.add(yr);
     }
+    for (const o of closingOrders) {
+      const yr = o.soldMonthKey.slice(0, 4);
+      if (/^\d{4}$/.test(yr)) set.add(yr);
+    }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [posts, selectedAccount]);
+  }, [posts, closingOrders, selectedAccount]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set<IgPostCategory>();
@@ -123,26 +148,12 @@ export default function LapIgPage() {
 
   const filteredPosts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const nowMs = Date.now();
-    const ninetyDaysAgoMs = nowMs - 90 * 24 * 60 * 60 * 1000;
 
     const list = posts.filter((p) => {
       if (selectedAccount !== 'ALL' && p.username !== selectedAccount) return false;
-
-      if (monthFilter === 'LAST_90_DAYS') {
-        const t = new Date(p.published_at).getTime();
-        if (Number.isNaN(t) || t < ninetyDaysAgoMs) return false;
-      } else if (monthFilter === 'THIS_YEAR') {
-        if (!p.publishedMonthKey.startsWith(`${currentYear}-`)) return false;
-      } else if (monthFilter === 'LAST_YEAR') {
-        if (!p.publishedMonthKey.startsWith(`${currentYear - 1}-`)) return false;
-      } else if (monthFilter.startsWith('YEAR:')) {
-        const yr = monthFilter.slice(5);
-        if (!p.publishedMonthKey.startsWith(`${yr}-`)) return false;
-      } else if (monthFilter !== 'ALL' && p.publishedMonthKey !== monthFilter) {
+      if (!matchesPeriodFilter(p.published_at, p.publishedMonthKey, monthFilter, currentYear)) {
         return false;
       }
-
       if (formatFilter !== 'ALL' && p.post_type !== formatFilter) return false;
       if (categoryFilter !== 'ALL' && p.category !== categoryFilter) return false;
       if (q) {
@@ -175,11 +186,39 @@ export default function LapIgPage() {
     });
   }, [posts, selectedAccount, monthFilter, formatFilter, categoryFilter, search, sortBy, currentYear]);
 
+  const filteredOrders = useMemo(() => {
+    return closingOrders.filter((o) =>
+      matchesPeriodFilter(o.soldAt, o.soldMonthKey, monthFilter, currentYear)
+    );
+  }, [closingOrders, monthFilter, currentYear]);
+
+  const periodLabel = useMemo(() => {
+    if (monthFilter === 'LAST_90_DAYS') return '90 Hari Terakhir';
+    if (monthFilter === 'THIS_YEAR') return `Tahun Ini (${currentYear})`;
+    if (monthFilter === 'LAST_YEAR') return `Tahun Lalu (${currentYear - 1})`;
+    if (monthFilter.startsWith('YEAR:')) return `Tahun ${monthFilter.slice(5)}`;
+    if (monthFilter === 'ALL') return 'Semua Waktu';
+    const found = monthOptions.find(([k]) => k === monthFilter);
+    return found ? found[1] : monthFilter;
+  }, [monthFilter, currentYear, monthOptions]);
+
   useEffect(() => {
     setPage(1);
   }, [selectedAccount, monthFilter, formatFilter, categoryFilter, search, sortBy]);
 
+  const accountPosts = useMemo(
+    () =>
+      selectedAccount === 'ALL'
+        ? posts
+        : posts.filter((p) => p.username === selectedAccount),
+    [posts, selectedAccount]
+  );
+
   const analytics = useMemo(() => computeIgAnalytics(filteredPosts), [filteredPosts]);
+  const closingAnalytics = useMemo(
+    () => computeClosingAnalytics(filteredOrders, accountPosts),
+    [filteredOrders, accountPosts]
+  );
 
   const totalPages = Math.max(1, Math.ceil(filteredPosts.length / PAGE_SIZE));
   const paginatedPosts = useMemo(() => {
@@ -306,10 +345,65 @@ export default function LapIgPage() {
         >
           AI Content Compass
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('closing')}
+          className={`px-4 py-2 font-semibold border-b-2 whitespace-nowrap transition ${
+            activeSection === 'closing'
+              ? 'border-emerald-600 text-emerald-700'
+              : 'border-transparent text-slate-500 hover:text-emerald-600'
+          }`}
+        >
+          Closing & Produk
+        </button>
       </div>
 
       {activeSection === 'compass' ? (
         <AiContentCompass posts={posts} accounts={accounts} />
+      ) : activeSection === 'closing' ? (
+        <div className="space-y-4">
+          <Card className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-xs font-semibold text-slate-700">
+              Filter Rentang Tanggal (Berlaku untuk Closing, Produk & Konten)
+            </span>
+            <SelectInput
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="py-1.5 text-xs sm:w-56"
+            >
+              <option value="LAST_90_DAYS">90 Hari Terakhir</option>
+              <option value="THIS_YEAR">Tahun Ini ({currentYear})</option>
+              <option value="LAST_YEAR">Tahun Lalu ({currentYear - 1})</option>
+              <option value="ALL">Semua Waktu</option>
+              {yearOptions.length > 0 && (
+                <optgroup label="Per Tahun">
+                  {yearOptions.map((yr) => (
+                    <option key={yr} value={`YEAR:${yr}`}>
+                      Tahun {yr}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {monthOptions.length > 0 && (
+                <optgroup label="Per Bulan">
+                  {monthOptions.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </SelectInput>
+          </Card>
+
+          <LapIgClosingTab
+            analytics={closingAnalytics}
+            allOrders={closingOrders}
+            periodLabel={periodLabel}
+            onOrdersChange={setClosingOrders}
+            onSelectPost={setPreviewPost}
+          />
+        </div>
       ) : (
         <>
       {/* Selector Akun */}
@@ -469,6 +563,7 @@ export default function LapIgPage() {
       {/* 4. Panel Analisis Performa & Tren */}
       <LapIgCharts
         analytics={analytics}
+        closingAnalytics={closingAnalytics}
         activeCategory={categoryFilter}
         activeSearch={search}
         onSelectCategory={(cat) =>
@@ -477,6 +572,7 @@ export default function LapIgPage() {
         onSelectHashtag={(tag) =>
           setSearch((prev) => (prev.toLowerCase() === tag.toLowerCase() ? '' : tag))
         }
+        onSelectPost={setPreviewPost}
       />
 
       {/* 5. Daftar Konten */}
@@ -537,63 +633,97 @@ export default function LapIgPage() {
           />
         ) : viewMode === 'cards' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {paginatedPosts.map((p) => (
-              <button
-                key={p.post_id}
-                type="button"
-                onClick={() => setPreviewPost(p)}
-                className="text-left rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-400 hover:shadow-sm transition flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
-                      {p.post_type}
-                      {p.duration_sec > 0 ? ` · ${p.duration_sec}s` : ''}
-                    </span>
-                    <span className="text-slate-500">{p.category}</span>
-                  </div>
+            {paginatedPosts.map((p) => {
+              const dur = formatDuration(p.duration_sec);
+              const closing7 =
+                filteredOrders.length > 0 ? getClosingIn7DaysAfterPost(p, filteredOrders) : [];
+              const closingRev = closing7.reduce((sum, item) => sum + item.order.price, 0);
 
-                  <div className="flex items-start gap-3">
-                    <IgThumbnail
-                      shortcode={p.shortcode}
-                      postType={p.post_type}
-                      title={p.title}
-                      size="md"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                        {p.title}
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        {selectedAccount === 'ALL' ? `@${p.username} · ` : ''}
-                        {p.publishedWibDisplay}
-                      </p>
+              return (
+                <button
+                  key={p.post_id}
+                  type="button"
+                  onClick={() => setPreviewPost(p)}
+                  className="text-left rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-400 hover:shadow-sm transition flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded truncate">
+                        {p.post_type}
+                        {dur ? ` · ${dur}` : ''} · {p.publishedWibDisplay}
+                      </span>
+                      <span className="font-bold tabular-nums text-amber-700 shrink-0">
+                        ERR {p.errPercent}%
+                      </span>
+                    </div>
+
+                    <div className="flex items-start gap-3">
+                      <IgThumbnail
+                        shortcode={p.shortcode}
+                        postType={p.post_type}
+                        title={p.title}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
+                          {p.title}
+                        </h3>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {selectedAccount === 'ALL' ? `@${p.username} · ` : ''}
+                          {p.category}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2.5 text-xs">
-                  <div>
-                    <span className="text-[11px] text-slate-400 block">Tayangan</span>
-                    <span className="font-bold tabular-nums text-indigo-600">
-                      {formatDotNumber(p.views)}
-                    </span>
+                  <div className="space-y-2 border-t border-slate-100 pt-2.5">
+                    <div className="grid grid-cols-4 gap-2 text-xs">
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Tayangan</span>
+                        <span className="font-bold tabular-nums text-indigo-600">
+                          {formatDotNumber(p.views)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Jangkauan</span>
+                        <span className="font-bold tabular-nums text-slate-800">
+                          {formatDotNumber(p.reach)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Interaksi</span>
+                        <span className="font-bold tabular-nums text-slate-800">
+                          {formatDotNumber(p.totalInteractions)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Follow</span>
+                        <span className="font-bold tabular-nums text-slate-800">
+                          {formatDotNumber(p.follows)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {filteredOrders.length > 0 && (
+                      <div
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold flex items-center justify-between gap-2 ${
+                          closing7.length > 0
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                            : 'bg-slate-50 text-slate-500 border border-slate-200/60'
+                        }`}
+                      >
+                        <span>Indikasi closing ≤7 hari</span>
+                        <span className="tabular-nums">
+                          {closing7.length > 0
+                            ? `Terindikasi ${closing7.length} (Rp ${formatDotNumber(closingRev)})`
+                            : 'Tidak ada'}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <span className="text-[11px] text-slate-400 block">Jangkauan</span>
-                    <span className="font-bold tabular-nums text-slate-800">
-                      {formatDotNumber(p.reach)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-slate-400 block">ERR</span>
-                    <span className="font-bold tabular-nums text-amber-700">
-                      {p.errPercent}%
-                    </span>
-                  </div>
-                </div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -714,6 +844,7 @@ export default function LapIgPage() {
       <PostPreviewModal
         post={previewPost}
         linkedScript={previewLinkedScript}
+        closingOrders={filteredOrders}
         onClose={() => setPreviewPost(null)}
         onDelete={handleDeletePost}
       />

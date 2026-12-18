@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { formatDotNumber } from '../../lib/igCsvParser';
+import { getClosingIn7DaysAfterPost } from '../../services/closing';
 import { previewCsvMerge } from '../../services/lapIg';
+import type { ClosingOrderItem } from '../../types/closing';
 import type { IgPostFormat, IgPostItem } from '../../types/lapIg';
 import type { ContentScript } from '../../types/scripts';
 import {
@@ -366,6 +368,7 @@ export function ManualPostModal({
 interface PostPreviewModalProps {
   post: IgPostItem | null;
   linkedScript?: ContentScript | null;
+  closingOrders?: ClosingOrderItem[];
   onClose: () => void;
   onDelete: (postId: string) => Promise<void>;
 }
@@ -373,6 +376,7 @@ interface PostPreviewModalProps {
 export function PostPreviewModal({
   post,
   linkedScript,
+  closingOrders = [],
   onClose,
   onDelete,
 }: PostPreviewModalProps) {
@@ -382,6 +386,9 @@ export function PostPreviewModal({
   const [deleting, setDeleting] = useState(false);
 
   if (!post) return null;
+
+  const closingIn7Days = getClosingIn7DaysAfterPost(post, closingOrders);
+  const closingRevenue7Days = closingIn7Days.reduce((s, item) => s + item.order.price, 0);
 
   const handleCopyCaption = () => {
     navigator.clipboard.writeText(post.description || '').then(() => {
@@ -538,6 +545,51 @@ export function PostPreviewModal({
                 <span className="font-bold tabular-nums text-slate-800">{post.ervPercent}%</span>
               </div>
             </div>
+
+            {/* Closing dalam 7 Hari Setelah Post */}
+            {closingOrders.length > 0 && (
+              <div
+                className={`rounded-xl border p-3.5 space-y-2 text-xs ${
+                  closingIn7Days.length > 0
+                    ? 'border-emerald-200 bg-emerald-50/70'
+                    : 'border-slate-200 bg-slate-50/60'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900">
+                    Indikasi Kontribusi Closing (≤7 Hari Setelah Post)
+                  </span>
+                  {closingIn7Days.length > 0 ? (
+                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                      Terindikasi di {closingIn7Days.length} Closing · Rp {formatDotNumber(closingRevenue7Days)}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                      Tidak ada closing (≤7 hari)
+                    </span>
+                  )}
+                </div>
+
+                {closingIn7Days.length > 0 && (
+                  <div className="space-y-1 pt-1 border-t border-emerald-200/70">
+                    {closingIn7Days.map(({ order, daysAfter }) => (
+                      <div
+                        key={order.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                      >
+                        <span className="font-semibold text-slate-800">
+                          {order.productName} · {order.buyerName}
+                        </span>
+                        <span className="text-emerald-800 tabular-nums font-medium">
+                          Rp {formatDotNumber(order.price)} ·{' '}
+                          {daysAfter === 0 ? 'Hari yang sama' : `+${daysAfter} hari`} ({order.soldWibDisplay})
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Caption Lengkap */}
             <div className="space-y-2">
