@@ -311,10 +311,8 @@ export function LapIgClosingTab({
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <tr>
-                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tanggal Closing</th>
-                    <th className="py-2.5 px-3 font-semibold">Produk</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Harga</th>
-                    <th className="py-2.5 px-3 font-semibold">Pembeli</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Produk &amp; Harga</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Pembeli &amp; Tanggal</th>
                     <th className="py-2.5 px-3 font-semibold">
                       Konten Terindikasi Berkontribusi (≤7 Hari)
                     </th>
@@ -323,17 +321,22 @@ export function LapIgClosingTab({
                 <tbody className="divide-y divide-slate-100">
                   {analytics.orderDetails.map(({ order, postsIn7Days }) => (
                     <tr key={order.id} className="hover:bg-slate-50/80 align-top">
-                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">
-                        {order.soldWibDisplay}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-semibold text-slate-900">{order.productName}</div>
+                        <div className="mt-0.5 tabular-nums font-medium text-emerald-700">
+                          {formatRupiah(order.price)}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
-                        {order.productName}
-                      </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums font-medium text-emerald-700 whitespace-nowrap">
-                        {formatRupiah(order.price)}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
-                        {order.buyerName}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-medium text-slate-900">{order.buyerName}</div>
+                        {order.buyerContact && (
+                          <div className="mt-0.5 text-[11px] text-slate-600">
+                            {order.buyerContact}
+                          </div>
+                        )}
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {order.soldWibDisplay}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 min-w-[260px]">
                         {postsIn7Days.length > 0 ? (
