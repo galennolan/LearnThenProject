@@ -19,9 +19,19 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+export type MetaDailyMetricKind = 'link_clicks' | 'interactions';
+
+export interface MetaDailyMetricRow {
+  dateKey: string;
+  dateIso: string;
+  monthKey: string;
+  monthLabel: string;
+  value: number;
+}
+
 /**
  * Membaca file teks dengan deteksi encoding UTF-16LE / UTF-16BE / UTF-8.
- * Penting karena ekspor Meta Business Suite (mis. Link clicks.csv) sering berformat UTF-16LE BOM.
+ * Penting karena ekspor Meta Business Suite (Link clicks.csv & Interactions.csv) sering berformat UTF-16LE BOM.
  */
 export async function readTextFileWithEncoding(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -130,15 +140,24 @@ function parseDateKey(raw: string): {
   return null;
 }
 
-function parseClickCount(raw: string): number {
-  const clean = raw.replace(/^"+|"+$/g, '').replace(/[^\d]/g, '');
-  return clean ? Number(clean) : 0;
+/**
+ * Mem-parse angka integer bertanda lalu clamp ke >= 0
+ * (Meta kadang mengekspor "-1" di Interactions.csv ketika ada unlike/unsave).
+ */
+function parseNonNegativeInt(raw: string): number {
+  const clean = raw.replace(/^"+|"+$/g, '').replace(/[,\s]/g, '').trim();
+  if (!clean) return 0;
+  const num = Number.parseInt(clean, 10);
+  if (Number.isNaN(num)) return 0;
+  return Math.max(0, num);
 }
 
 /**
- * Mendeteksi apakah teks CSV adalah ekspor Meta Business Suite "Link clicks.csv".
+ * Mendeteksi jenis CSV metrik harian Meta Business Suite:
+ * - 'interactions': "Content interactions" / "Interaksi konten"
+ * - 'link_clicks': "Instagram link clicks" / "Klik tautan"
  */
-export function isMetaLinkClicksCsv(rawText: string): boolean {
+export function detectMetaDailyMetricCsv(rawText: string): MetaDailyMetricKind | null {
   const sample = rawText
     .replace(/^\uFEFF/, '')
     .replace(/\u0000/g, '')
@@ -146,11 +165,19 @@ export function isMetaLinkClicksCsv(rawText: string): boolean {
     .toLowerCase();
 
   if (
+    sample.includes('content interactions') ||
+    sample.includes('interaksi konten') ||
+    sample.includes('"interactions"')
+  ) {
+    return 'interactions';
+  }
+
+  if (
     sample.includes('instagram link clicks') ||
     sample.includes('klik tautan instagram') ||
     sample.includes('link clicks')
   ) {
-    return true;
+    return 'link_clicks';
   }
 
   const lines = sample
@@ -162,20 +189,25 @@ export function isMetaLinkClicksCsv(rawText: string): boolean {
       (line.includes('"date"') || line.startsWith('date,') || line.startsWith('tanggal,')) &&
       (line.includes('primary') || line.includes('utama') || line.includes('clicks') || line.includes('klik'))
     ) {
-      return true;
+      return 'link_clicks';
     }
   }
-  return false;
+
+  return null;
+}
+
+export function isMetaLinkClicksCsv(rawText: string): boolean {
+  return detectMetaDailyMetricCsv(rawText) === 'link_clicks';
+}
+
+export function isMetaInteractionsCsv(rawText: string): boolean {
+  return detectMetaDailyMetricCsv(rawText) === 'interactions';
 }
 
 /**
- * Mem-parse file CSV "Link clicks.csv" dari Meta Business Suite:
- * sep=,
- * "Instagram link clicks"
- * "Date","Primary"
- * "2026-01-01T00:00:00","2"
+ * Mem-parse CSV metrik harian Meta Business Suite (format sep=, + judul + "Date","Primary").
  */
-export function parseMetaLinkClicksCsv(rawText: string): IgLinkClickItem[] {
+export function parseMetaDailyMetricCsv(rawText: string): MetaDailyMetricRow[] {
   const cleaned = rawText.replace(/^\uFEFF/, '').replace(/\u0000/g, '');
   const lines = cleaned
     .split(/\r?\n/)
@@ -196,7 +228,6 @@ export function parseMetaLinkClicksCsv(rawText: string): IgLinkClickItem[] {
   let dateCol = 0;
   let valueCol = 1;
 
-  // Cari baris header ("Date","Primary" atau "Tanggal","Utama")
   for (let i = startIdx; i < Math.min(lines.length, startIdx + 6); i++) {
     const cells = splitCsvLine(lines[i], delimiter).map((c) => c.toLowerCase());
     if (cells.length >= 2) {
@@ -207,6 +238,8 @@ export function parseMetaLinkClicksCsv(rawText: string): IgLinkClickItem[] {
           c === 'utama' ||
           c.includes('click') ||
           c.includes('klik') ||
+          c.includes('interaction') ||
+          c.includes('interaksi') ||
           c === 'value'
       );
       if (dIdx >= 0 && vIdx >= 0) {
@@ -218,7 +251,7 @@ export function parseMetaLinkClicksCsv(rawText: string): IgLinkClickItem[] {
     }
   }
 
-  const byDate = new Map<string, IgLinkClickItem>();
+  const byDate = new Map<string, MetaDailyMetricRow>();
 
   for (let i = startIdx; i < lines.length; i++) {
     const cells = splitCsvLine(lines[i], delimiter);
@@ -227,15 +260,37 @@ export function parseMetaLinkClicksCsv(rawText: string): IgLinkClickItem[] {
     const parsedDate = parseDateKey(cells[dateCol]);
     if (!parsedDate) continue;
 
-    const clicks = parseClickCount(cells[valueCol]);
+    const value = parseNonNegativeInt(cells[valueCol]);
     byDate.set(parsedDate.dateKey, {
       dateKey: parsedDate.dateKey,
       dateIso: parsedDate.dateIso,
       monthKey: parsedDate.monthKey,
       monthLabel: parsedDate.monthLabel,
-      clicks,
+      value,
     });
   }
 
   return Array.from(byDate.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+}
+
+export function parseMetaLinkClicksCsv(rawText: string): IgLinkClickItem[] {
+  return parseMetaDailyMetricCsv(rawText).map((r) => ({
+    dateKey: r.dateKey,
+    dateIso: r.dateIso,
+    monthKey: r.monthKey,
+    monthLabel: r.monthLabel,
+    clicks: r.value,
+    interactions: 0,
+  }));
+}
+
+export function parseMetaInteractionsCsv(rawText: string): IgLinkClickItem[] {
+  return parseMetaDailyMetricCsv(rawText).map((r) => ({
+    dateKey: r.dateKey,
+    dateIso: r.dateIso,
+    monthKey: r.monthKey,
+    monthLabel: r.monthLabel,
+    clicks: 0,
+    interactions: r.value,
+  }));
 }

@@ -1,5 +1,8 @@
 import { supabase } from '../lib/supabaseClient';
-import { parseMetaLinkClicksCsv } from '../lib/linkClicksCsvParser';
+import {
+  parseMetaDailyMetricCsv,
+  type MetaDailyMetricKind,
+} from '../lib/linkClicksCsvParser';
 import type { IgLinkClickItem, IgLinkClicksSummary } from '../types/lapIg';
 
 const LOCAL_KEY = 'outputlab_ig_link_clicks_v1';
@@ -32,20 +35,36 @@ function isTableMissingError(error: unknown): boolean {
   return code === '42P01' || msg.includes('relation') || msg.includes('does not exist');
 }
 
+function isMissingColumnError(error: unknown, column: string): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const msg = (error as { message?: string }).message?.toLowerCase() ?? '';
+  const code = (error as { code?: string }).code ?? '';
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    (msg.includes(column.toLowerCase()) && (msg.includes('column') || msg.includes('schema cache')))
+  );
+}
+
 interface IgLinkClickRow {
   date_key: string;
   month_key: string;
   month_label: string;
-  clicks: number;
+  clicks?: number | null;
+  interactions?: number | null;
 }
 
-function rowToItem(r: IgLinkClickRow): IgLinkClickItem {
+function rowToItem(r: IgLinkClickRow, localFallback?: IgLinkClickItem): IgLinkClickItem {
+  const hasInteractionsCol = Object.prototype.hasOwnProperty.call(r, 'interactions');
   return {
     dateKey: r.date_key,
     dateIso: `${r.date_key}T00:00:00+07:00`,
     monthKey: r.month_key,
     monthLabel: r.month_label,
     clicks: Number(r.clicks) || 0,
+    interactions: hasInteractionsCol
+      ? Number(r.interactions) || 0
+      : (localFallback?.interactions ?? 0),
   };
 }
 
@@ -54,7 +73,15 @@ function readLocal(): IgLinkClickItem[] {
     const raw = localStorage.getItem(LOCAL_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as IgLinkClickItem[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Partial<IgLinkClickItem>[]).map((item) => ({
+      dateKey: item.dateKey || '',
+      dateIso: item.dateIso || `${item.dateKey || ''}T00:00:00+07:00`,
+      monthKey: item.monthKey || (item.dateKey || '').slice(0, 7),
+      monthLabel: item.monthLabel || '',
+      clicks: Number(item.clicks) || 0,
+      interactions: Number(item.interactions) || 0,
+    })).filter((i) => Boolean(i.dateKey));
   } catch {
     return [];
   }
@@ -68,50 +95,100 @@ function writeLocal(items: IgLinkClickItem[]): void {
   }
 }
 
-function mergeLinkClicks(
+function mergeMetricRows(
   base: IgLinkClickItem[],
-  incoming: IgLinkClickItem[]
+  rawText: string,
+  kind: MetaDailyMetricKind
 ): {
   merged: IgLinkClickItem[];
+  touchedRows: IgLinkClickItem[];
   addedCount: number;
   updatedCount: number;
+  incomingCount: number;
+  incomingTotal: number;
 } {
+  const incoming = parseMetaDailyMetricCsv(rawText);
   const map = new Map<string, IgLinkClickItem>();
   for (const item of base) {
-    map.set(item.dateKey, item);
+    map.set(item.dateKey, { ...item });
   }
 
   let addedCount = 0;
   let updatedCount = 0;
+  let incomingTotal = 0;
+  const touchedRows: IgLinkClickItem[] = [];
 
   for (const inc of incoming) {
-    if (map.has(inc.dateKey)) {
+    incomingTotal += inc.value;
+    const prev = map.get(inc.dateKey);
+    if (prev) {
       updatedCount++;
+      const next: IgLinkClickItem = {
+        ...prev,
+        monthKey: inc.monthKey,
+        monthLabel: inc.monthLabel,
+        clicks: kind === 'link_clicks' ? inc.value : prev.clicks,
+        interactions: kind === 'interactions' ? inc.value : prev.interactions,
+      };
+      map.set(inc.dateKey, next);
+      touchedRows.push(next);
     } else {
       addedCount++;
+      const next: IgLinkClickItem = {
+        dateKey: inc.dateKey,
+        dateIso: inc.dateIso,
+        monthKey: inc.monthKey,
+        monthLabel: inc.monthLabel,
+        clicks: kind === 'link_clicks' ? inc.value : 0,
+        interactions: kind === 'interactions' ? inc.value : 0,
+      };
+      map.set(inc.dateKey, next);
+      touchedRows.push(next);
     }
-    map.set(inc.dateKey, inc);
   }
 
   const merged = Array.from(map.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
-  return { merged, addedCount, updatedCount };
+  return {
+    merged,
+    touchedRows,
+    addedCount,
+    updatedCount,
+    incomingCount: incoming.length,
+    incomingTotal,
+  };
 }
 
 export async function listIgLinkClicks(): Promise<IgLinkClickItem[]> {
   const local = readLocal();
+  const localMap = new Map(local.map((i) => [i.dateKey, i]));
 
   try {
     const { data: auth } = await supabase.auth.getUser();
     if (!auth?.user?.id) return local;
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('ig_link_clicks')
-      .select('date_key, month_key, month_label, clicks')
+      .select('date_key, month_key, month_label, clicks, interactions')
       .order('date_key', { ascending: true });
 
+    if (error && isMissingColumnError(error, 'interactions')) {
+      const retry = await supabase
+        .from('ig_link_clicks')
+        .select('date_key, month_key, month_label, clicks')
+        .order('date_key', { ascending: true });
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
+
     if (!error && Array.isArray(data)) {
-      const remote = (data as IgLinkClickRow[]).map(rowToItem);
-      const { merged } = mergeLinkClicks(local, remote);
+      const mergedMap = new Map(localMap);
+      for (const row of data as IgLinkClickRow[]) {
+        const item = rowToItem(row, localMap.get(row.date_key));
+        mergedMap.set(item.dateKey, item);
+      }
+      const merged = Array.from(mergedMap.values()).sort((a, b) =>
+        a.dateKey.localeCompare(b.dateKey)
+      );
       writeLocal(merged);
       return merged;
     }
@@ -126,18 +203,70 @@ export async function listIgLinkClicks(): Promise<IgLinkClickItem[]> {
   return local;
 }
 
-export function previewLinkClicksCsvMerge(existing: IgLinkClickItem[], rawText: string) {
-  const incoming = parseMetaLinkClicksCsv(rawText);
-  const { merged, addedCount, updatedCount } = mergeLinkClicks(existing, incoming);
-  const incomingClicks = incoming.reduce((s, item) => s + item.clicks, 0);
+export function previewDailyMetricCsvMerge(
+  existing: IgLinkClickItem[],
+  rawText: string,
+  kind: MetaDailyMetricKind
+) {
+  const { merged, addedCount, updatedCount, incomingCount, incomingTotal } =
+    mergeMetricRows(existing, rawText, kind);
   return {
-    incomingCount: incoming.length,
+    kind,
+    incomingCount,
     addedCount,
     updatedCount,
     totalCount: merged.length,
-    incomingClicks,
-    incoming,
+    incomingTotal,
   };
+}
+
+export function previewLinkClicksCsvMerge(existing: IgLinkClickItem[], rawText: string) {
+  const res = previewDailyMetricCsvMerge(existing, rawText, 'link_clicks');
+  return {
+    ...res,
+    incomingClicks: res.incomingTotal,
+  };
+}
+
+async function persistRowsToSupabase(touchedRows: IgLinkClickItem[]): Promise<void> {
+  if (touchedRows.length === 0) return;
+  try {
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth?.user?.id) return;
+
+    const fullRows = touchedRows.map((item) => ({
+      user_id: auth.user.id,
+      date_key: item.dateKey,
+      month_key: item.monthKey,
+      month_label: item.monthLabel,
+      clicks: item.clicks,
+      interactions: item.interactions,
+    }));
+
+    let { error } = await supabase
+      .from('ig_link_clicks')
+      .upsert(fullRows, { onConflict: 'user_id,date_key' });
+
+    if (error && isMissingColumnError(error, 'interactions')) {
+      const fallbackRows = touchedRows.map((item) => ({
+        user_id: auth.user.id,
+        date_key: item.dateKey,
+        month_key: item.monthKey,
+        month_label: item.monthLabel,
+        clicks: item.clicks,
+      }));
+      const retry = await supabase
+        .from('ig_link_clicks')
+        .upsert(fallbackRows, { onConflict: 'user_id,date_key' });
+      error = retry.error;
+    }
+
+    if (error && !isTableMissingError(error)) {
+      console.warn('Supabase upsert ig_link_clicks warning:', error.message);
+    }
+  } catch {
+    /* local cache already updated */
+  }
 }
 
 export async function upsertIgLinkClicksFromCsv(
@@ -150,58 +279,81 @@ export async function upsertIgLinkClicksFromCsv(
   totalParsed: number;
   incomingClicks: number;
 }> {
-  const incoming = parseMetaLinkClicksCsv(rawText);
-  const { merged, addedCount, updatedCount } = mergeLinkClicks(existing, incoming);
-  const incomingClicks = incoming.reduce((s, item) => s + item.clicks, 0);
+  const { merged, touchedRows, addedCount, updatedCount, incomingCount, incomingTotal } =
+    mergeMetricRows(existing, rawText, 'link_clicks');
 
   writeLocal(merged);
-
-  try {
-    const { data: auth } = await supabase.auth.getUser();
-    if (auth?.user?.id && incoming.length > 0) {
-      const rows = incoming.map((item) => ({
-        user_id: auth.user.id,
-        date_key: item.dateKey,
-        month_key: item.monthKey,
-        month_label: item.monthLabel,
-        clicks: item.clicks,
-      }));
-      const { error } = await supabase
-        .from('ig_link_clicks')
-        .upsert(rows, { onConflict: 'user_id,date_key' });
-      if (error && !isTableMissingError(error)) {
-        console.warn('Supabase upsert ig_link_clicks warning:', error.message);
-      }
-    }
-  } catch {
-    /* local cache already updated */
-  }
+  await persistRowsToSupabase(touchedRows);
 
   return {
     items: merged,
     addedCount,
     updatedCount,
-    totalParsed: incoming.length,
-    incomingClicks,
+    totalParsed: incomingCount,
+    incomingClicks: incomingTotal,
+  };
+}
+
+export async function upsertIgInteractionsFromCsv(
+  existing: IgLinkClickItem[],
+  rawText: string
+): Promise<{
+  items: IgLinkClickItem[];
+  addedCount: number;
+  updatedCount: number;
+  totalParsed: number;
+  incomingInteractions: number;
+}> {
+  const { merged, touchedRows, addedCount, updatedCount, incomingCount, incomingTotal } =
+    mergeMetricRows(existing, rawText, 'interactions');
+
+  writeLocal(merged);
+  await persistRowsToSupabase(touchedRows);
+
+  return {
+    items: merged,
+    addedCount,
+    updatedCount,
+    totalParsed: incomingCount,
+    incomingInteractions: incomingTotal,
   };
 }
 
 export function computeLinkClicksSummary(items: IgLinkClickItem[]): IgLinkClicksSummary {
   let totalClicks = 0;
+  let totalInteractions = 0;
   let activeDays = 0;
+  let interactionActiveDays = 0;
   let peak: IgLinkClickItem | null = null;
+  let peakInteraction: IgLinkClickItem | null = null;
 
-  const monthlyMap: Record<string, { monthKey: string; monthLabel: string; clicks: number }> = {};
+  const monthlyMap: Record<
+    string,
+    { monthKey: string; monthLabel: string; clicks: number; interactions: number }
+  > = {};
   const dailyMap: Record<string, number> = {};
+  const dailyInteractionsMap: Record<string, number> = {};
 
   for (const item of items) {
-    totalClicks += item.clicks;
-    dailyMap[item.dateKey] = item.clicks;
+    const c = Number(item.clicks) || 0;
+    const inter = Number(item.interactions) || 0;
 
-    if (item.clicks > 0) {
+    totalClicks += c;
+    totalInteractions += inter;
+    dailyMap[item.dateKey] = c;
+    dailyInteractionsMap[item.dateKey] = inter;
+
+    if (c > 0) {
       activeDays += 1;
-      if (!peak || item.clicks > peak.clicks) {
+      if (!peak || c > peak.clicks) {
         peak = item;
+      }
+    }
+
+    if (inter > 0) {
+      interactionActiveDays += 1;
+      if (!peakInteraction || inter > peakInteraction.interactions) {
+        peakInteraction = item;
       }
     }
 
@@ -209,8 +361,10 @@ export function computeLinkClicksSummary(items: IgLinkClickItem[]): IgLinkClicks
       monthKey: item.monthKey,
       monthLabel: item.monthLabel,
       clicks: 0,
+      interactions: 0,
     };
-    cur.clicks += item.clicks;
+    cur.clicks += c;
+    cur.interactions += inter;
     monthlyMap[item.monthKey] = cur;
   }
 
@@ -220,16 +374,28 @@ export function computeLinkClicksSummary(items: IgLinkClickItem[]): IgLinkClicks
 
   return {
     totalClicks,
+    totalInteractions,
     activeDays,
+    interactionActiveDays,
     totalDays: items.length,
+    hasClicksData: items.length > 0,
+    hasInteractionsData: totalInteractions > 0,
     monthlyTotals,
     monthlyMap,
     dailyMap,
+    dailyInteractionsMap,
     peakDay: peak
       ? {
           dateKey: peak.dateKey,
           dateLabel: formatShortDateLabel(peak.dateKey),
           clicks: peak.clicks,
+        }
+      : null,
+    peakInteractionDay: peakInteraction
+      ? {
+          dateKey: peakInteraction.dateKey,
+          dateLabel: formatShortDateLabel(peakInteraction.dateKey),
+          interactions: peakInteraction.interactions,
         }
       : null,
   };

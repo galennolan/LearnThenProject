@@ -1,5 +1,5 @@
--- OutputLab 0014 — Data Klik Link Instagram (Link clicks.csv)
--- Menyimpan jumlah klik link harian hasil ekspor Meta Business Suite.
+-- OutputLab 0014 — Data Funnel Harian Instagram (Link clicks.csv & Interactions.csv)
+-- Menyimpan jumlah klik link & content interactions harian hasil ekspor Meta Business Suite.
 
 create table if not exists public.ig_link_clicks (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -7,10 +7,15 @@ create table if not exists public.ig_link_clicks (
   month_key varchar(7) not null,
   month_label varchar(20) not null,
   clicks integer not null default 0,
+  interactions integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (user_id, date_key)
 );
+
+-- Aman dijalankan ulang jika tabel sudah dibuat sebelumnya tanpa kolom interactions
+alter table public.ig_link_clicks
+  add column if not exists interactions integer not null default 0;
 
 drop trigger if exists trg_ig_link_clicks_updated on public.ig_link_clicks;
 create trigger trg_ig_link_clicks_updated

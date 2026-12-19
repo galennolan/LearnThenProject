@@ -126,22 +126,37 @@ export interface IgLinkClickItem {
   monthKey: string; // YYYY-MM
   monthLabel: string; // e.g. "Mar 2026"
   clicks: number;
+  interactions: number;
 }
 
 export interface IgLinkClicksSummary {
   totalClicks: number;
+  totalInteractions: number;
   activeDays: number;
+  interactionActiveDays: number;
   totalDays: number;
+  hasClicksData: boolean;
+  hasInteractionsData: boolean;
   monthlyTotals: Array<{
     monthKey: string;
     monthLabel: string;
     clicks: number;
+    interactions: number;
   }>;
-  monthlyMap: Record<string, { monthKey: string; monthLabel: string; clicks: number }>;
+  monthlyMap: Record<
+    string,
+    { monthKey: string; monthLabel: string; clicks: number; interactions: number }
+  >;
   dailyMap: Record<string, number>;
+  dailyInteractionsMap: Record<string, number>;
   peakDay: {
     dateKey: string;
     dateLabel: string;
     clicks: number;
+  } | null;
+  peakInteractionDay: {
+    dateKey: string;
+    dateLabel: string;
+    interactions: number;
   } | null;
 }

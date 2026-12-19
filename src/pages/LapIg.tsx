@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDotNumber, serializeIgCsv } from '../lib/igCsvParser';
-import { readTextFileWithEncoding } from '../lib/linkClicksCsvParser';
+import {
+  detectMetaDailyMetricCsv,
+  readTextFileWithEncoding,
+} from '../lib/linkClicksCsvParser';
 import {
   addManualIgPost,
   computeIgAnalytics,
@@ -11,6 +14,7 @@ import {
 import {
   computeLinkClicksSummary,
   listIgLinkClicks,
+  upsertIgInteractionsFromCsv,
   upsertIgLinkClicksFromCsv,
 } from '../services/linkClicks';
 import { findMatchingIgPost, listContentScripts } from '../services/scripts';
@@ -64,6 +68,7 @@ export default function LapIgPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const linkClicksFileRef = useRef<HTMLInputElement>(null);
+  const interactionsFileRef = useRef<HTMLInputElement>(null);
 
   // Section Tabs
   const [activeSection, setActiveSection] = useState<'analytics' | 'compass' | 'closing'>('analytics');
@@ -308,15 +313,35 @@ export default function LapIgPage() {
     );
   };
 
-  const handleQuickLinkClicksFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportInteractionsCsv = async (csvText: string) => {
+    const res = await upsertIgInteractionsFromCsv(linkClicks, csvText);
+    if (res.totalParsed === 0) {
+      push('Format Interactions.csv tidak terbaca. Pastikan file ekspor Meta Business Suite.', 'error');
+      return;
+    }
+    setLinkClicks(res.items);
+    push(
+      `Content interactions tersimpan: ${formatDotNumber(res.incomingInteractions)} interaksi dari ${formatDotNumber(res.totalParsed)} hari.`
+    );
+  };
+
+  const handleQuickDailyMetricFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    expectedKind: 'link_clicks' | 'interactions'
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
       const text = await readTextFileWithEncoding(file);
-      await handleImportLinkClicksCsv(text);
+      const detected = detectMetaDailyMetricCsv(text) ?? expectedKind;
+      if (detected === 'interactions') {
+        await handleImportInteractionsCsv(text);
+      } else {
+        await handleImportLinkClicksCsv(text);
+      }
     } catch {
-      push('Gagal membaca file Link clicks.csv.', 'error');
+      push('Gagal membaca file CSV metrik harian.', 'error');
     }
   };
 
@@ -362,7 +387,14 @@ export default function LapIgPage() {
             type="file"
             accept=".csv,text/csv"
             className="hidden"
-            onChange={handleQuickLinkClicksFile}
+            onChange={(e) => handleQuickDailyMetricFile(e, 'link_clicks')}
+          />
+          <input
+            ref={interactionsFileRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(e) => handleQuickDailyMetricFile(e, 'interactions')}
           />
           <Button
             type="button"
@@ -474,9 +506,12 @@ export default function LapIgPage() {
           <LapIgClosingTab
             analytics={closingAnalytics}
             allOrders={closingOrders}
+            linkClicksSummary={linkClicksSummary}
             periodLabel={periodLabel}
             onOrdersChange={setClosingOrders}
             onSelectPost={setPreviewPost}
+            onUploadInteractions={() => interactionsFileRef.current?.click()}
+            onUploadLinkClicks={() => linkClicksFileRef.current?.click()}
           />
         </div>
       ) : (
@@ -971,6 +1006,7 @@ export default function LapIgPage() {
         onClose={() => setShowUploadModal(false)}
         onConfirmImport={handleImportCsv}
         onConfirmLinkClicksImport={handleImportLinkClicksCsv}
+        onConfirmInteractionsImport={handleImportInteractionsCsv}
       />
 
       <ManualPostModal

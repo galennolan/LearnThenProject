@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { formatDotNumber } from '../../lib/igCsvParser';
 import {
-  isMetaLinkClicksCsv,
+  detectMetaDailyMetricCsv,
   readTextFileWithEncoding,
 } from '../../lib/linkClicksCsvParser';
 import { getClosingIn7DaysAfterPost } from '../../services/closing';
 import { previewCsvMerge } from '../../services/lapIg';
-import { previewLinkClicksCsvMerge } from '../../services/linkClicks';
+import { previewDailyMetricCsvMerge } from '../../services/linkClicks';
 import type { ClosingOrderItem } from '../../types/closing';
 import type { IgLinkClickItem, IgPostFormat, IgPostItem } from '../../types/lapIg';
 import { formatScriptForAi } from '../../services/scripts';
@@ -28,6 +28,7 @@ interface CsvUploadModalProps {
   onClose: () => void;
   onConfirmImport: (csvText: string) => Promise<void>;
   onConfirmLinkClicksImport?: (csvText: string) => Promise<void>;
+  onConfirmInteractionsImport?: (csvText: string) => Promise<void>;
 }
 
 export function CsvUploadModal({
@@ -37,9 +38,10 @@ export function CsvUploadModal({
   onClose,
   onConfirmImport,
   onConfirmLinkClicksImport,
+  onConfirmInteractionsImport,
 }: CsvUploadModalProps) {
   const [csvText, setCsvText] = useState('');
-  const [csvKind, setCsvKind] = useState<'posts' | 'link_clicks'>('posts');
+  const [csvKind, setCsvKind] = useState<'posts' | 'link_clicks' | 'interactions'>('posts');
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,9 +50,9 @@ export function CsvUploadModal({
 
   const postPreview =
     csvText && csvKind === 'posts' ? previewCsvMerge(existingPosts, csvText) : null;
-  const clicksPreview =
-    csvText && csvKind === 'link_clicks'
-      ? previewLinkClicksCsvMerge(existingLinkClicks, csvText)
+  const dailyPreview =
+    csvText && (csvKind === 'link_clicks' || csvKind === 'interactions')
+      ? previewDailyMetricCsvMerge(existingLinkClicks, csvText, csvKind)
       : null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -60,8 +62,24 @@ export function CsvUploadModal({
     setFileName(file.name);
     const text = await readTextFileWithEncoding(file);
 
-    if (onConfirmLinkClicksImport && isMetaLinkClicksCsv(text)) {
-      const checkClicks = previewLinkClicksCsvMerge(existingLinkClicks, text);
+    const detectedDaily = detectMetaDailyMetricCsv(text);
+    if (
+      detectedDaily === 'interactions' &&
+      onConfirmInteractionsImport
+    ) {
+      const checkInter = previewDailyMetricCsvMerge(existingLinkClicks, text, 'interactions');
+      if (checkInter.incomingCount === 0) {
+        setError('File Interactions.csv tidak berisi baris tanggal & interaksi yang valid.');
+        setCsvText('');
+        return;
+      }
+      setCsvKind('interactions');
+      setCsvText(text);
+      return;
+    }
+
+    if (detectedDaily === 'link_clicks' && onConfirmLinkClicksImport) {
+      const checkClicks = previewDailyMetricCsvMerge(existingLinkClicks, text, 'link_clicks');
       if (checkClicks.incomingCount === 0) {
         setError('File Link clicks.csv tidak berisi baris tanggal & klik yang valid.');
         setCsvText('');
@@ -74,7 +92,7 @@ export function CsvUploadModal({
 
     const check = previewCsvMerge(existingPosts, text);
     if (check.incomingCount === 0) {
-      setError('File CSV tidak berisi baris postingan maupun data Link clicks yang valid.');
+      setError('File CSV tidak berisi baris postingan, Link clicks, maupun Interactions yang valid.');
       setCsvText('');
       return;
     }
@@ -87,7 +105,9 @@ export function CsvUploadModal({
     setBusy(true);
     setError('');
     try {
-      if (csvKind === 'link_clicks' && onConfirmLinkClicksImport) {
+      if (csvKind === 'interactions' && onConfirmInteractionsImport) {
+        await onConfirmInteractionsImport(csvText);
+      } else if (csvKind === 'link_clicks' && onConfirmLinkClicksImport) {
         await onConfirmLinkClicksImport(csvText);
       } else {
         await onConfirmImport(csvText);
@@ -109,7 +129,7 @@ export function CsvUploadModal({
           <div>
             <h3 className="text-base font-bold text-slate-900">Upload CSV Meta Business Suite</h3>
             <p className="text-xs text-slate-500">
-              Mendukung CSV Postingan IG (18 kolom) maupun CSV Klik Link (Link clicks.csv).
+              Mendukung CSV Postingan IG (18 kolom), Link clicks.csv, maupun Interactions.csv.
             </p>
           </div>
           <button
@@ -130,10 +150,10 @@ export function CsvUploadModal({
               className="hidden"
             />
             <p className="text-sm font-semibold text-slate-800">
-              {fileName || 'Pilih file CSV Postingan atau Link clicks.csv'}
+              {fileName || 'Pilih file CSV Postingan, Link clicks.csv, atau Interactions.csv'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Otomatis mendeteksi format Postingan IG (EN/ID) atau Instagram Link Clicks (UTF-8 / UTF-16).
+              Otomatis mendeteksi format Postingan IG, Instagram Link Clicks, atau Content Interactions (UTF-8 / UTF-16).
             </p>
           </label>
 
@@ -163,26 +183,46 @@ export function CsvUploadModal({
             </div>
           )}
 
-          {clicksPreview && (
-            <div className="rounded-xl border border-green-200 bg-green-50/70 p-4 space-y-2 text-xs">
-              <p className="font-semibold text-green-900">Pratinjau Impor Klik Link (Link clicks.csv)</p>
+          {dailyPreview && (
+            <div
+              className={`rounded-xl border p-4 space-y-2 text-xs ${
+                dailyPreview.kind === 'interactions'
+                  ? 'border-indigo-200 bg-indigo-50/70'
+                  : 'border-green-200 bg-green-50/70'
+              }`}
+            >
+              <p
+                className={`font-semibold ${
+                  dailyPreview.kind === 'interactions' ? 'text-indigo-900' : 'text-green-900'
+                }`}
+              >
+                {dailyPreview.kind === 'interactions'
+                  ? 'Pratinjau Impor Content Interactions (Interactions.csv)'
+                  : 'Pratinjau Impor Klik Link (Link clicks.csv)'}
+              </p>
               <div className="grid grid-cols-3 gap-2 pt-1">
-                <div className="rounded-lg bg-white border border-green-200 p-2.5 text-center">
-                  <span className="text-slate-500 block">Total Klik</span>
-                  <span className="text-base font-bold tabular-nums text-green-600">
-                    {formatDotNumber(clicksPreview.incomingClicks)}
+                <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-center">
+                  <span className="text-slate-500 block">
+                    {dailyPreview.kind === 'interactions' ? 'Total Interaksi' : 'Total Klik'}
+                  </span>
+                  <span
+                    className={`text-base font-bold tabular-nums ${
+                      dailyPreview.kind === 'interactions' ? 'text-indigo-600' : 'text-green-600'
+                    }`}
+                  >
+                    {formatDotNumber(dailyPreview.incomingTotal)}
                   </span>
                 </div>
-                <div className="rounded-lg bg-white border border-green-200 p-2.5 text-center">
+                <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-center">
                   <span className="text-slate-500 block">Hari Baru</span>
                   <span className="text-base font-bold tabular-nums text-emerald-700">
-                    +{formatDotNumber(clicksPreview.addedCount)}
+                    +{formatDotNumber(dailyPreview.addedCount)}
                   </span>
                 </div>
-                <div className="rounded-lg bg-white border border-green-200 p-2.5 text-center">
+                <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-center">
                   <span className="text-slate-500 block">Diperbarui</span>
                   <span className="text-base font-bold tabular-nums text-slate-800">
-                    {formatDotNumber(clicksPreview.updatedCount)}
+                    {formatDotNumber(dailyPreview.updatedCount)}
                   </span>
                 </div>
               </div>
@@ -198,7 +238,7 @@ export function CsvUploadModal({
             <Button
               type="button"
               onClick={handleSubmit}
-              disabled={(!postPreview && !clicksPreview) || busy}
+              disabled={(!postPreview && !dailyPreview) || busy}
               className="flex-1"
             >
               {busy ? 'Mengimpor...' : 'Terapkan & Simpan'}
