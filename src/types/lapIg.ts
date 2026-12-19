@@ -119,3 +119,29 @@ export interface IgAnalyticsSummary {
   bestHourSlot: { slot: string; avgViews: number } | null;
   bestDuration: { bucket: string; avgViews: number } | null;
 }
+
+export interface IgLinkClickItem {
+  dateKey: string; // YYYY-MM-DD
+  dateIso: string; // YYYY-MM-DDT00:00:00+07:00
+  monthKey: string; // YYYY-MM
+  monthLabel: string; // e.g. "Mar 2026"
+  clicks: number;
+}
+
+export interface IgLinkClicksSummary {
+  totalClicks: number;
+  activeDays: number;
+  totalDays: number;
+  monthlyTotals: Array<{
+    monthKey: string;
+    monthLabel: string;
+    clicks: number;
+  }>;
+  monthlyMap: Record<string, { monthKey: string; monthLabel: string; clicks: number }>;
+  dailyMap: Record<string, number>;
+  peakDay: {
+    dateKey: string;
+    dateLabel: string;
+    clicks: number;
+  } | null;
+}

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDotNumber, serializeIgCsv } from '../lib/igCsvParser';
+import { readTextFileWithEncoding } from '../lib/linkClicksCsvParser';
 import {
   addManualIgPost,
   computeIgAnalytics,
@@ -7,15 +8,21 @@ import {
   listIgPosts,
   upsertIgPostsFromCsv,
 } from '../services/lapIg';
+import {
+  computeLinkClicksSummary,
+  listIgLinkClicks,
+  upsertIgLinkClicksFromCsv,
+} from '../services/linkClicks';
 import { findMatchingIgPost, listContentScripts } from '../services/scripts';
 import {
   computeClosingAnalytics,
   getClosingIn7DaysAfterPost,
   listClosingOrders,
   matchesPeriodFilter,
+  toWibDateKey,
 } from '../services/closing';
 import type { ClosingOrderItem } from '../types/closing';
-import type { IgPostCategory, IgPostFormat, IgPostItem } from '../types/lapIg';
+import type { IgLinkClickItem, IgPostCategory, IgPostFormat, IgPostItem } from '../types/lapIg';
 import type { ContentScript } from '../types/scripts';
 import { useToast } from '../hooks/useToast';
 import { Badge, Button, Card, EmptyState, ErrorState, Loading, SecondaryButton, SelectInput, TextInput } from '../components/ui';
@@ -53,8 +60,10 @@ export default function LapIgPage() {
   const [posts, setPosts] = useState<IgPostItem[]>([]);
   const [scripts, setScripts] = useState<ContentScript[]>([]);
   const [closingOrders, setClosingOrders] = useState<ClosingOrderItem[]>([]);
+  const [linkClicks, setLinkClicks] = useState<IgLinkClickItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const linkClicksFileRef = useRef<HTMLInputElement>(null);
 
   // Section Tabs
   const [activeSection, setActiveSection] = useState<'analytics' | 'compass' | 'closing'>('analytics');
@@ -78,14 +87,16 @@ export default function LapIgPage() {
     setLoading(true);
     setError('');
     try {
-      const [data, scriptData, closingData] = await Promise.all([
+      const [data, scriptData, closingData, linkClicksData] = await Promise.all([
         listIgPosts(),
         listContentScripts(),
         listClosingOrders(),
+        listIgLinkClicks(),
       ]);
       setPosts(data);
       setScripts(scriptData);
       setClosingOrders(closingData);
+      setLinkClicks(linkClicksData);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat laporan Instagram.');
     } finally {
@@ -123,8 +134,11 @@ export default function LapIgPage() {
     for (const o of closingOrders) {
       map.set(o.soldMonthKey, o.soldMonthLabel);
     }
+    for (const c of linkClicks) {
+      map.set(c.monthKey, c.monthLabel);
+    }
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [posts, closingOrders, selectedAccount]);
+  }, [posts, closingOrders, linkClicks, selectedAccount]);
 
   const yearOptions = useMemo(() => {
     const set = new Set<string>();
@@ -137,8 +151,12 @@ export default function LapIgPage() {
       const yr = o.soldMonthKey.slice(0, 4);
       if (/^\d{4}$/.test(yr)) set.add(yr);
     }
+    for (const c of linkClicks) {
+      const yr = c.monthKey.slice(0, 4);
+      if (/^\d{4}$/.test(yr)) set.add(yr);
+    }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [posts, closingOrders, selectedAccount]);
+  }, [posts, closingOrders, linkClicks, selectedAccount]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set<IgPostCategory>();
@@ -191,6 +209,25 @@ export default function LapIgPage() {
       matchesPeriodFilter(o.soldAt, o.soldMonthKey, monthFilter, currentYear)
     );
   }, [closingOrders, monthFilter, currentYear]);
+
+  const filteredLinkClicks = useMemo(() => {
+    return linkClicks.filter((c) =>
+      matchesPeriodFilter(c.dateIso, c.monthKey, monthFilter, currentYear)
+    );
+  }, [linkClicks, monthFilter, currentYear]);
+
+  const linkClicksSummary = useMemo(
+    () => computeLinkClicksSummary(filteredLinkClicks),
+    [filteredLinkClicks]
+  );
+
+  const allLinkClicksDailyMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of linkClicks) {
+      map[c.dateKey] = c.clicks;
+    }
+    return map;
+  }, [linkClicks]);
 
   const periodLabel = useMemo(() => {
     if (monthFilter === 'LAST_90_DAYS') return '90 Hari Terakhir';
@@ -259,6 +296,30 @@ export default function LapIgPage() {
     );
   };
 
+  const handleImportLinkClicksCsv = async (csvText: string) => {
+    const res = await upsertIgLinkClicksFromCsv(linkClicks, csvText);
+    if (res.totalParsed === 0) {
+      push('Format Link clicks.csv tidak terbaca. Pastikan file ekspor Meta Business Suite.', 'error');
+      return;
+    }
+    setLinkClicks(res.items);
+    push(
+      `Klik link tersimpan: ${formatDotNumber(res.incomingClicks)} klik dari ${formatDotNumber(res.totalParsed)} hari.`
+    );
+  };
+
+  const handleQuickLinkClicksFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await readTextFileWithEncoding(file);
+      await handleImportLinkClicksCsv(text);
+    } catch {
+      push('Gagal membaca file Link clicks.csv.', 'error');
+    }
+  };
+
   const handleAddManual = async (
     input: Parameters<typeof addManualIgPost>[1]
   ) => {
@@ -296,6 +357,13 @@ export default function LapIgPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={linkClicksFileRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={handleQuickLinkClicksFile}
+          />
           <Button
             type="button"
             onClick={() => setShowUploadModal(true)}
@@ -303,6 +371,13 @@ export default function LapIgPage() {
           >
             Upload CSV
           </Button>
+          <SecondaryButton
+            type="button"
+            onClick={() => linkClicksFileRef.current?.click()}
+            className="text-xs py-2 px-3.5 border-green-300 text-green-700 hover:bg-green-50"
+          >
+            Upload Klik Link
+          </SecondaryButton>
           <SecondaryButton
             type="button"
             onClick={() => setShowManualModal(true)}
@@ -437,8 +512,8 @@ export default function LapIgPage() {
         </div>
       )}
 
-      {/* 2. 4 Kartu KPI Utama (1 Baris) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 2. 5 Kartu KPI Utama (1 Baris di Desktop) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <Card className="p-4 space-y-1">
           <span className="text-[11px] font-medium text-slate-500">Total Konten</span>
           <p className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900">
@@ -479,6 +554,32 @@ export default function LapIgPage() {
             {formatDotNumber(analytics.totalLikes)} suka · {formatDotNumber(analytics.totalShares)} share ·{' '}
             {formatDotNumber(analytics.totalSaves)} save · +{formatDotNumber(analytics.totalFollows)} follow
           </p>
+        </Card>
+
+        <Card className="p-4 space-y-1 border-green-200/80 bg-green-50/30">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-medium text-green-800">Total Klik Link</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-green-600 shrink-0" />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600">
+            {formatDotNumber(linkClicksSummary.totalClicks)}
+          </p>
+          {linkClicksSummary.totalDays > 0 ? (
+            <p className="text-[11px] text-slate-600 tabular-nums">
+              {formatDotNumber(linkClicksSummary.activeDays)} hari aktif
+              {linkClicksSummary.peakDay
+                ? ` · puncak ${formatDotNumber(linkClicksSummary.peakDay.clicks)}`
+                : ''}
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => linkClicksFileRef.current?.click()}
+              className="text-[11px] font-semibold text-green-700 hover:underline text-left"
+            >
+              + Upload Link clicks.csv
+            </button>
+          )}
         </Card>
       </div>
 
@@ -564,6 +665,7 @@ export default function LapIgPage() {
       <LapIgCharts
         analytics={analytics}
         closingAnalytics={closingAnalytics}
+        linkClicksSummary={linkClicksSummary}
         activeCategory={categoryFilter}
         activeSearch={search}
         onSelectCategory={(cat) =>
@@ -573,6 +675,7 @@ export default function LapIgPage() {
           setSearch((prev) => (prev.toLowerCase() === tag.toLowerCase() ? '' : tag))
         }
         onSelectPost={setPreviewPost}
+        onUploadLinkClicks={() => linkClicksFileRef.current?.click()}
       />
 
       {/* 5. Daftar Konten */}
@@ -638,6 +741,7 @@ export default function LapIgPage() {
               const closing7 =
                 filteredOrders.length > 0 ? getClosingIn7DaysAfterPost(p, filteredOrders) : [];
               const closingRev = closing7.reduce((sum, item) => sum + item.order.price, 0);
+              const dayClicks = allLinkClicksDailyMap[toWibDateKey(p.published_at)] ?? 0;
 
               return (
                 <button
@@ -704,6 +808,18 @@ export default function LapIgPage() {
                       </div>
                     </div>
 
+                    {dayClicks > 0 && (
+                      <div className="rounded-lg px-2.5 py-1 text-[11px] font-semibold flex items-center justify-between gap-2 bg-green-50 text-green-800 border border-green-200/80">
+                        <span className="flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-green-600" />
+                          Klik link hari tayang
+                        </span>
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-green-600 px-1.5 text-[10px] font-bold tabular-nums text-white">
+                          {formatDotNumber(dayClicks)}
+                        </span>
+                      </div>
+                    )}
+
                     {filteredOrders.length > 0 && (
                       <div
                         className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold flex items-center justify-between gap-2 ${
@@ -739,10 +855,18 @@ export default function LapIgPage() {
                   <th className="py-2.5 px-3 font-semibold text-right">Suka</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Share</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Save</th>
+                  <th
+                    className="py-2.5 px-3 font-semibold text-right text-green-700"
+                    title="Jumlah klik link masuk pada tanggal tayang (dari Link clicks.csv)"
+                  >
+                    Klik
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {paginatedPosts.map((p) => (
+                {paginatedPosts.map((p) => {
+                  const dayClicks = allLinkClicksDailyMap[toWibDateKey(p.published_at)] ?? 0;
+                  return (
                   <tr
                     key={p.post_id}
                     onClick={() => setPreviewPost(p)}
@@ -789,8 +913,21 @@ export default function LapIgPage() {
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
                       {formatDotNumber(p.saves)}
                     </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                      {dayClicks > 0 ? (
+                        <span
+                          className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-green-600 px-1.5 text-[11px] font-bold text-white"
+                          title={`${formatDotNumber(dayClicks)} klik link pada tanggal tayang`}
+                        >
+                          {formatDotNumber(dayClicks)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-300">-</span>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -830,8 +967,10 @@ export default function LapIgPage() {
       <CsvUploadModal
         isOpen={showUploadModal}
         existingPosts={posts}
+        existingLinkClicks={linkClicks}
         onClose={() => setShowUploadModal(false)}
         onConfirmImport={handleImportCsv}
+        onConfirmLinkClicksImport={handleImportLinkClicksCsv}
       />
 
       <ManualPostModal

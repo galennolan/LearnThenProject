@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { formatDotNumber } from '../../lib/igCsvParser';
+import {
+  isMetaLinkClicksCsv,
+  readTextFileWithEncoding,
+} from '../../lib/linkClicksCsvParser';
 import { getClosingIn7DaysAfterPost } from '../../services/closing';
 import { previewCsvMerge } from '../../services/lapIg';
+import { previewLinkClicksCsvMerge } from '../../services/linkClicks';
 import type { ClosingOrderItem } from '../../types/closing';
-import type { IgPostFormat, IgPostItem } from '../../types/lapIg';
+import type { IgLinkClickItem, IgPostFormat, IgPostItem } from '../../types/lapIg';
 import { formatScriptForAi } from '../../services/scripts';
 import type { ContentScript } from '../../types/scripts';
 import {
@@ -19,37 +24,61 @@ import {
 interface CsvUploadModalProps {
   isOpen: boolean;
   existingPosts: IgPostItem[];
+  existingLinkClicks?: IgLinkClickItem[];
   onClose: () => void;
   onConfirmImport: (csvText: string) => Promise<void>;
+  onConfirmLinkClicksImport?: (csvText: string) => Promise<void>;
 }
 
 export function CsvUploadModal({
   isOpen,
   existingPosts,
+  existingLinkClicks = [],
   onClose,
   onConfirmImport,
+  onConfirmLinkClicksImport,
 }: CsvUploadModalProps) {
   const [csvText, setCsvText] = useState('');
+  const [csvKind, setCsvKind] = useState<'posts' | 'link_clicks'>('posts');
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
-  const preview = csvText ? previewCsvMerge(existingPosts, csvText) : null;
+  const postPreview =
+    csvText && csvKind === 'posts' ? previewCsvMerge(existingPosts, csvText) : null;
+  const clicksPreview =
+    csvText && csvKind === 'link_clicks'
+      ? previewLinkClicksCsvMerge(existingLinkClicks, csvText)
+      : null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setError('');
     const file = e.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
-    const text = await file.text();
+    const text = await readTextFileWithEncoding(file);
+
+    if (onConfirmLinkClicksImport && isMetaLinkClicksCsv(text)) {
+      const checkClicks = previewLinkClicksCsvMerge(existingLinkClicks, text);
+      if (checkClicks.incomingCount === 0) {
+        setError('File Link clicks.csv tidak berisi baris tanggal & klik yang valid.');
+        setCsvText('');
+        return;
+      }
+      setCsvKind('link_clicks');
+      setCsvText(text);
+      return;
+    }
+
     const check = previewCsvMerge(existingPosts, text);
     if (check.incomingCount === 0) {
-      setError('File CSV tidak berisi baris postingan yang valid.');
+      setError('File CSV tidak berisi baris postingan maupun data Link clicks yang valid.');
       setCsvText('');
       return;
     }
+    setCsvKind('posts');
     setCsvText(text);
   };
 
@@ -58,7 +87,11 @@ export function CsvUploadModal({
     setBusy(true);
     setError('');
     try {
-      await onConfirmImport(csvText);
+      if (csvKind === 'link_clicks' && onConfirmLinkClicksImport) {
+        await onConfirmLinkClicksImport(csvText);
+      } else {
+        await onConfirmImport(csvText);
+      }
       setCsvText('');
       setFileName('');
       onClose();
@@ -76,7 +109,7 @@ export function CsvUploadModal({
           <div>
             <h3 className="text-base font-bold text-slate-900">Upload CSV Meta Business Suite</h3>
             <p className="text-xs text-slate-500">
-              Data baru akan digabung (upsert) berdasarkan ID Postingan / Permalink.
+              Mendukung CSV Postingan IG (18 kolom) maupun CSV Klik Link (Link clicks.csv).
             </p>
           </div>
           <button
@@ -97,33 +130,59 @@ export function CsvUploadModal({
               className="hidden"
             />
             <p className="text-sm font-semibold text-slate-800">
-              {fileName || 'Pilih file CSV ekspor Meta Business Suite'}
+              {fileName || 'Pilih file CSV Postingan atau Link clicks.csv'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Mendukung header Bahasa Inggris & Indonesia (18 kolom standar).
+              Otomatis mendeteksi format Postingan IG (EN/ID) atau Instagram Link Clicks (UTF-8 / UTF-16).
             </p>
           </label>
 
-          {preview && (
+          {postPreview && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
-              <p className="font-semibold text-slate-800">Pratinjau Gabung Data (Merge)</p>
+              <p className="font-semibold text-slate-800">Pratinjau Gabung Data Postingan (Merge)</p>
               <div className="grid grid-cols-3 gap-2 pt-1">
                 <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-center">
                   <span className="text-slate-500 block">Konten Baru</span>
                   <span className="text-base font-bold tabular-nums text-emerald-700">
-                    +{formatDotNumber(preview.addedCount)}
+                    +{formatDotNumber(postPreview.addedCount)}
                   </span>
                 </div>
                 <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-center">
                   <span className="text-slate-500 block">Diperbarui</span>
                   <span className="text-base font-bold tabular-nums text-indigo-600">
-                    {formatDotNumber(preview.updatedCount)}
+                    {formatDotNumber(postPreview.updatedCount)}
                   </span>
                 </div>
                 <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-center">
                   <span className="text-slate-500 block">Total Akhir</span>
                   <span className="text-base font-bold tabular-nums text-slate-900">
-                    {formatDotNumber(preview.totalCount)}
+                    {formatDotNumber(postPreview.totalCount)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {clicksPreview && (
+            <div className="rounded-xl border border-green-200 bg-green-50/70 p-4 space-y-2 text-xs">
+              <p className="font-semibold text-green-900">Pratinjau Impor Klik Link (Link clicks.csv)</p>
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <div className="rounded-lg bg-white border border-green-200 p-2.5 text-center">
+                  <span className="text-slate-500 block">Total Klik</span>
+                  <span className="text-base font-bold tabular-nums text-green-600">
+                    {formatDotNumber(clicksPreview.incomingClicks)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white border border-green-200 p-2.5 text-center">
+                  <span className="text-slate-500 block">Hari Baru</span>
+                  <span className="text-base font-bold tabular-nums text-emerald-700">
+                    +{formatDotNumber(clicksPreview.addedCount)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white border border-green-200 p-2.5 text-center">
+                  <span className="text-slate-500 block">Diperbarui</span>
+                  <span className="text-base font-bold tabular-nums text-slate-800">
+                    {formatDotNumber(clicksPreview.updatedCount)}
                   </span>
                 </div>
               </div>
@@ -139,7 +198,7 @@ export function CsvUploadModal({
             <Button
               type="button"
               onClick={handleSubmit}
-              disabled={!preview || busy}
+              disabled={(!postPreview && !clicksPreview) || busy}
               className="flex-1"
             >
               {busy ? 'Mengimpor...' : 'Terapkan & Simpan'}

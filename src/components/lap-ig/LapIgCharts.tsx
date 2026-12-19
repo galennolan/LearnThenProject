@@ -13,17 +13,24 @@ import {
 } from 'recharts';
 import { formatDotNumber } from '../../lib/igCsvParser';
 import type { ClosingAnalytics } from '../../types/closing';
-import type { IgAnalyticsSummary, IgPostCategory, IgPostItem } from '../../types/lapIg';
+import type {
+  IgAnalyticsSummary,
+  IgLinkClicksSummary,
+  IgPostCategory,
+  IgPostItem,
+} from '../../types/lapIg';
 import { Card } from '../ui';
 
 interface LapIgChartsProps {
   analytics: IgAnalyticsSummary;
   closingAnalytics?: ClosingAnalytics;
+  linkClicksSummary?: IgLinkClicksSummary;
   activeCategory: IgPostCategory | 'ALL';
   activeSearch: string;
   onSelectCategory: (cat: IgPostCategory) => void;
   onSelectHashtag: (tag: string) => void;
   onSelectPost?: (post: IgPostItem) => void;
+  onUploadLinkClicks?: () => void;
 }
 
 type ChartTab = 'monthly' | 'closing' | 'format' | 'category' | 'timing';
@@ -42,6 +49,88 @@ interface IgChartTooltipProps {
   label?: string;
 }
 
+function GreenClickDot(props: {
+  cx?: number;
+  cy?: number;
+  value?: number;
+}) {
+  const { cx, cy, value } = props;
+  if (cx == null || cy == null || value == null) return null;
+  if (value <= 0) {
+    return (
+      <circle
+        cx={cx}
+        cy={cy}
+        r={3}
+        fill="#dcfce7"
+        stroke="#16a34a"
+        strokeWidth={1.5}
+      />
+    );
+  }
+  const label = value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
+  const radius = label.length >= 3 ? 11.5 : 9.5;
+  return (
+    <g>
+      <circle
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill="#16a34a"
+        stroke="#ffffff"
+        strokeWidth={2}
+      />
+      <text
+        x={cx}
+        y={cy}
+        dy={3.2}
+        textAnchor="middle"
+        fill="#ffffff"
+        fontSize={9}
+        fontWeight={700}
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+function GreenClickActiveDot(props: {
+  cx?: number;
+  cy?: number;
+  value?: number;
+}) {
+  const { cx, cy, value } = props;
+  if (cx == null || cy == null || value == null) return null;
+  const label = value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
+  const radius = value > 0 ? (label.length >= 3 ? 12.5 : 10.5) : 4.5;
+  return (
+    <g>
+      <circle
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill="#15803d"
+        stroke="#ffffff"
+        strokeWidth={2}
+      />
+      {value > 0 && (
+        <text
+          x={cx}
+          y={cy}
+          dy={3.2}
+          textAnchor="middle"
+          fill="#ffffff"
+          fontSize={9.5}
+          fontWeight={700}
+        >
+          {label}
+        </text>
+      )}
+    </g>
+  );
+}
+
 function IgChartTooltip({ active, payload, label }: IgChartTooltipProps) {
   if (!active || !payload || !payload.length) return null;
 
@@ -51,8 +140,13 @@ function IgChartTooltip({ active, payload, label }: IgChartTooltipProps) {
       {payload.map((entry, idx) => {
         const isPercent =
           entry.dataKey === 'errPercent' || entry.dataKey === 'avgErrPercent';
+        const isClicks = entry.dataKey === 'linkClicks';
         const val = Number(entry.value) || 0;
-        const formatted = isPercent ? `${val}%` : formatDotNumber(val);
+        const formatted = isPercent
+          ? `${val}%`
+          : isClicks
+            ? `${formatDotNumber(val)} klik`
+            : formatDotNumber(val);
 
         return (
           <div key={idx} className="flex items-center justify-between gap-4">
@@ -74,21 +168,67 @@ function IgChartTooltip({ active, payload, label }: IgChartTooltipProps) {
 export function LapIgCharts({
   analytics,
   closingAnalytics,
+  linkClicksSummary,
   activeCategory,
   activeSearch,
   onSelectCategory,
   onSelectHashtag,
   onSelectPost,
+  onUploadLinkClicks,
 }: LapIgChartsProps) {
   const [tab, setTab] = useState<ChartTab>('monthly');
+
+  const hasLinkClicksData = (linkClicksSummary?.totalDays ?? 0) > 0;
 
   const monthlyClosingMap = new Map<string, number>();
   for (const m of closingAnalytics?.monthlyTrend ?? []) {
     monthlyClosingMap.set(m.monthKey, m.orders);
   }
-  const monthlyWithClosing = analytics.monthlyTrend.map((m) => ({
-    ...m,
-    closings: monthlyClosingMap.get(m.monthKey) ?? 0,
+
+  const mergedMonthlyMap = new Map<
+    string,
+    {
+      monthKey: string;
+      month: string;
+      views: number;
+      reach: number;
+      errPercent: number;
+      posts: number;
+      closings: number;
+      linkClicks: number;
+    }
+  >();
+
+  for (const m of analytics.monthlyTrend) {
+    mergedMonthlyMap.set(m.monthKey, {
+      ...m,
+      closings: monthlyClosingMap.get(m.monthKey) ?? 0,
+      linkClicks: linkClicksSummary?.monthlyMap[m.monthKey]?.clicks ?? 0,
+    });
+  }
+
+  for (const cm of linkClicksSummary?.monthlyTotals ?? []) {
+    if (!mergedMonthlyMap.has(cm.monthKey)) {
+      mergedMonthlyMap.set(cm.monthKey, {
+        monthKey: cm.monthKey,
+        month: cm.monthLabel,
+        views: 0,
+        reach: 0,
+        errPercent: 0,
+        posts: 0,
+        closings: monthlyClosingMap.get(cm.monthKey) ?? 0,
+        linkClicks: cm.clicks,
+      });
+    }
+  }
+
+  const monthlyWithClosing = Array.from(mergedMonthlyMap.values()).sort((a, b) =>
+    a.monthKey.localeCompare(b.monthKey)
+  );
+
+  const closingDailyWithClicks = (closingAnalytics?.dailyTimeline ?? []).map((pt) => ({
+    ...pt,
+    linkClicks: linkClicksSummary?.dailyMap[pt.dateKey] ?? 0,
   }));
 
   return (
@@ -129,85 +269,122 @@ export function LapIgCharts({
           </div>
         </div>
 
-        {analytics.totalPosts === 0 ? (
+        {analytics.totalPosts === 0 && !(tab === 'monthly' && hasLinkClicksData) ? (
           <div className="h-72 flex items-center justify-center text-sm text-slate-400">
             Tidak ada data untuk filter ini.
           </div>
         ) : tab === 'monthly' ? (
-          <div className="h-72 sm:h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={monthlyWithClosing}
-                margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  yAxisId="left"
-                  width={56}
-                  tick={{ fontSize: 11, fill: '#64748b' }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => formatDotNumber(v)}
-                />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  width={42}
-                  tick={{ fontSize: 11, fill: '#D97706' }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => `${v}%`}
-                />
-                <Tooltip content={<IgChartTooltip />} />
-                <Legend
-                  verticalAlign="top"
-                  height={32}
-                  formatter={(v) => <span className="text-xs text-slate-700">{v}</span>}
-                />
-                <Bar
-                  yAxisId="left"
-                  dataKey="views"
-                  name="Tayangan"
-                  fill="#4f46e5"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={32}
-                />
-                <Bar
-                  yAxisId="left"
-                  dataKey="reach"
-                  name="Jangkauan"
-                  fill="#94A3B8"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={32}
-                />
-                <Line
-                  yAxisId="right"
-                  type="monotone"
-                  dataKey="errPercent"
-                  name="ERR %"
-                  stroke="#D97706"
-                  strokeWidth={2.5}
-                  dot={{ r: 3 }}
-                />
-                {closingAnalytics && closingAnalytics.totalOrders > 0 && (
+          <div className="space-y-2">
+            <div className="h-72 sm:h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={monthlyWithClosing}
+                  margin={{ top: 14, right: 14, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                  <XAxis
+                    dataKey="month"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    yAxisId="left"
+                    width={56}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => formatDotNumber(v)}
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    width={42}
+                    tick={{ fontSize: 11, fill: '#D97706' }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => `${v}%`}
+                  />
+                  {hasLinkClicksData && (
+                    <YAxis
+                      yAxisId="clicks"
+                      hide
+                      domain={[0, (dataMax: number) => Math.max(8, Math.ceil(dataMax * 1.25))]}
+                    />
+                  )}
+                  <Tooltip content={<IgChartTooltip />} />
+                  <Legend
+                    verticalAlign="top"
+                    height={32}
+                    formatter={(v) => <span className="text-xs text-slate-700">{v}</span>}
+                  />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="views"
+                    name="Tayangan"
+                    fill="#4f46e5"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={32}
+                  />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="reach"
+                    name="Jangkauan"
+                    fill="#94A3B8"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={32}
+                  />
                   <Line
                     yAxisId="right"
                     type="monotone"
-                    dataKey="closings"
-                    name="Closing"
-                    stroke="#059669"
+                    dataKey="errPercent"
+                    name="ERR %"
+                    stroke="#D97706"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5 }}
+                    dot={{ r: 3 }}
                   />
+                  {closingAnalytics && closingAnalytics.totalOrders > 0 && (
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="closings"
+                      name="Closing"
+                      stroke="#e11d48"
+                      strokeWidth={2}
+                      dot={{ r: 3.5 }}
+                    />
+                  )}
+                  {hasLinkClicksData && (
+                    <Line
+                      yAxisId="clicks"
+                      type="monotone"
+                      dataKey="linkClicks"
+                      name="Klik Link"
+                      stroke="#16a34a"
+                      strokeWidth={1.75}
+                      strokeDasharray="3 3"
+                      dot={<GreenClickDot />}
+                      activeDot={<GreenClickActiveDot />}
+                    />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+            {hasLinkClicksData && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-green-200/80 bg-green-50/60 px-3 py-1.5 text-[11px] text-green-800">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-green-600 px-1 text-[9px] font-bold text-white">
+                    {formatDotNumber(linkClicksSummary?.totalClicks ?? 0)}
+                  </span>
+                  Lingkaran hijau menampilkan total klik link masuk per bulan dari Link clicks.csv.
+                </span>
+                {linkClicksSummary?.peakDay && (
+                  <span className="font-semibold tabular-nums">
+                    Puncak: {linkClicksSummary.peakDay.dateLabel} ({formatDotNumber(linkClicksSummary.peakDay.clicks)} klik)
+                  </span>
                 )}
-              </ComposedChart>
-            </ResponsiveContainer>
+              </div>
+            )}
           </div>
         ) : tab === 'closing' ? (
           <div className="space-y-4">
@@ -220,8 +397,8 @@ export function LapIgCharts({
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart
-                      data={closingAnalytics.dailyTimeline}
-                      margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
+                      data={closingDailyWithClicks}
+                      margin={{ top: 14, right: 14, left: -12, bottom: 0 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                       <XAxis
@@ -231,11 +408,19 @@ export function LapIgCharts({
                         tickLine={false}
                       />
                       <YAxis
+                        yAxisId="left"
                         allowDecimals={false}
                         tick={{ fontSize: 11, fill: '#64748b' }}
                         axisLine={false}
                         tickLine={false}
                       />
+                      {hasLinkClicksData && (
+                        <YAxis
+                          yAxisId="clicks"
+                          hide
+                          domain={[0, (dataMax: number) => Math.max(5, Math.ceil(dataMax * 1.25))]}
+                        />
+                      )}
                       <Tooltip content={<IgChartTooltip />} />
                       <Legend
                         verticalAlign="top"
@@ -243,6 +428,7 @@ export function LapIgCharts({
                         formatter={(v) => <span className="text-xs text-slate-700">{v}</span>}
                       />
                       <Bar
+                        yAxisId="left"
                         dataKey="orders"
                         name="Jumlah Closing"
                         fill="#059669"
@@ -250,6 +436,7 @@ export function LapIgCharts({
                         maxBarSize={28}
                       />
                       <Line
+                        yAxisId="left"
                         type="monotone"
                         dataKey="contributingPosts"
                         name="Konten Terindikasi (≤7 Hari)"
@@ -257,6 +444,19 @@ export function LapIgCharts({
                         strokeWidth={2}
                         dot={{ r: 3 }}
                       />
+                      {hasLinkClicksData && (
+                        <Line
+                          yAxisId="clicks"
+                          type="monotone"
+                          dataKey="linkClicks"
+                          name="Klik Link"
+                          stroke="#16a34a"
+                          strokeWidth={1.5}
+                          strokeDasharray="3 3"
+                          dot={<GreenClickDot />}
+                          activeDot={<GreenClickActiveDot />}
+                        />
+                      )}
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -534,6 +734,46 @@ export function LapIgCharts({
         </div>
 
         <div className="space-y-3.5 text-xs">
+          {/* 0. Klik Link Masuk */}
+          <div className="rounded-lg border border-green-200/80 bg-green-50/50 p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-green-800">
+                Klik Link Masuk
+              </span>
+              {onUploadLinkClicks && (
+                <button
+                  type="button"
+                  onClick={onUploadLinkClicks}
+                  className="rounded-md border border-green-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-green-700 hover:bg-green-50 transition"
+                >
+                  {hasLinkClicksData ? 'Update CSV' : '+ Upload CSV'}
+                </button>
+              )}
+            </div>
+            {hasLinkClicksData && linkClicksSummary ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-green-600 px-2 text-xs font-bold tabular-nums text-white">
+                    {formatDotNumber(linkClicksSummary.totalClicks)}
+                  </span>
+                  <span className="font-semibold text-slate-800">
+                    klik pada {formatDotNumber(linkClicksSummary.activeDays)} hari aktif
+                  </span>
+                </div>
+                {linkClicksSummary.peakDay && (
+                  <p className="text-[11px] text-green-800/90 tabular-nums">
+                    Hari tertinggi: <strong>{linkClicksSummary.peakDay.dateLabel}</strong> (
+                    {formatDotNumber(linkClicksSummary.peakDay.clicks)} klik)
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-[11px] text-slate-600">
+                Belum ada data. Upload file <code className="font-semibold">Link clicks.csv</code> untuk menampilkan lingkaran hijau klik link di grafik.
+              </p>
+            )}
+          </div>
+
           {/* 1. Format Paling Efektif */}
           <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
