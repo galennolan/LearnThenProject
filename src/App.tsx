@@ -14,6 +14,7 @@ const HasilPage = lazy(() => import('./pages/Hasil'));
 const JejakPage = lazy(() => import('./pages/Jejak'));
 const LapIgPage = lazy(() => import('./pages/LapIg'));
 const NaskahPage = lazy(() => import('./pages/Naskah'));
+const PipelinePage = lazy(() => import('./pages/Pipeline'));
 const LearningDetailPage = lazy(() =>
   import('./pages/Learning').then((m) => ({ default: m.LearningDetailPage })),
 );
@@ -48,6 +49,7 @@ export default function App() {
               <Route path="/jejak" element={<Protected><JejakPage /></Protected>} />
               <Route path="/lap-ig" element={<Protected><LapIgPage /></Protected>} />
               <Route path="/naskah" element={<Protected><NaskahPage /></Protected>} />
+              <Route path="/pipeline" element={<Protected><PipelinePage /></Protected>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

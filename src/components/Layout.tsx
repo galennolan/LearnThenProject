@@ -34,6 +34,20 @@ const NAV_GROUPS: NavGroup[] = [
         ),
       },
       {
+        to: '/pipeline',
+        label: 'Pipeline',
+        hint: '5W1H → naskah',
+        icon: (
+          <svg className={iconCls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9 3H5a2 2 0 0 0-2 2v4h6z" />
+            <path d="M15 3h4a2 2 0 0 1 2 2v4h-6z" />
+            <path d="M3 13h6v8H5a2 2 0 0 1-2-2z" />
+            <path d="M15 13h6v6a2 2 0 0 1-2 2h-4z" />
+            <path d="M9 9h6v6H9z" />
+          </svg>
+        ),
+      },
+      {
         to: '/lap-ig',
         label: 'Lap. IG',
         hint: 'Views & insight',
@@ -117,6 +131,7 @@ const NAV_GROUPS: NavGroup[] = [
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Belajar',
   '/naskah': 'Naskah Konten',
+  '/pipeline': 'Pipeline Artikel',
   '/lap-ig': 'Laporan IG',
   '/diary': 'Diary',
   '/hasil': 'Hasil',
