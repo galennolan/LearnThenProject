@@ -2,13 +2,16 @@
 import { Badge, Button, Card, Loading, SecondaryButton } from '../components/ui';
 import { useToast } from '../hooks/useToast';
 import {
+  createAudit,
   createPipelineItem,
+  listAudits,
   listInboxSources,
   listPipelineItems,
   updatePipelineItemStatus,
 } from '../services/contentPipeline';
 import type {
   ContentFunnelStatus,
+  ContentNoteAudit,
   ContentPipelineItem,
   ContentSourceType,
   InboxSourceRow,
@@ -71,6 +74,18 @@ export default function PipelinePage() {
   const [statusFilter, setStatusFilter] = useState<'all' | ContentFunnelStatus>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [latestAudit, setLatestAudit] = useState<ContentNoteAudit | null>(null);
+  const [auditForm, setAuditForm] = useState({
+    who: '',
+    what: '',
+    when_context: '',
+    where_context: '',
+    why_context: '',
+    how_context: '',
+    completeness_score: 50,
+    weaknesses: '',
+    verdict: 'needs_info' as 'approved' | 'needs_info',
+  });
 
   const load = async () => {
     setLoading(true);
@@ -115,6 +130,41 @@ export default function PipelinePage() {
     [items, selectedItemId],
   );
 
+  useEffect(() => {
+    const id = selectedItem?.id;
+    if (!id) {
+      setLatestAudit(null);
+      return;
+    }
+    void (async () => {
+      try {
+        const audits = await listAudits(id);
+        const latest = audits[0] ?? null;
+        setLatestAudit(latest);
+        if (latest) {
+          setAuditForm({
+            who: latest.who ?? '',
+            what: latest.what ?? '',
+            when_context: latest.when_context ?? '',
+            where_context: latest.where_context ?? '',
+            why_context: latest.why_context ?? '',
+            how_context: latest.how_context ?? '',
+            completeness_score: latest.completeness_score ?? 50,
+            weaknesses: (latest.weaknesses || []).join('\n'),
+            verdict: latest.verdict,
+          });
+        } else {
+          setAuditForm({
+            who: '', what: '', when_context: '', where_context: '', why_context: '', how_context: '',
+            completeness_score: 50, weaknesses: '', verdict: 'needs_info',
+          });
+        }
+      } catch {
+        // tabel audit mungkin belum bisa diakses; biarkan form manual tetap bisa dipakai
+      }
+    })();
+  }, [selectedItem?.id]);
+
   const handleAddToPipeline = async (row: InboxSourceRow) => {
     setBusyId(row.source_id);
     try {
@@ -123,7 +173,7 @@ export default function PipelinePage() {
         diary_id: row.source_type === 'diary_storyworthy' ? row.source_id : null,
         learning_note_id: row.source_type === 'learning_note' ? row.source_id : null,
         title: row.title,
-        raw_snapshot: row.excerpt,
+        raw_snapshot: row.raw_content || row.excerpt,
       });
       push('Masuk ke pipeline (raw).', 'success');
       setItems((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
@@ -151,6 +201,40 @@ export default function PipelinePage() {
       push(`Status diperbarui: ${STATUS_LABEL[status]}.`, 'success');
     } catch (err) {
       push(err instanceof Error ? err.message : 'Gagal update status.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveAudit = async () => {
+    if (!selectedItem) return;
+    setBusyId(selectedItem.id);
+    try {
+      const weaknesses = auditForm.weaknesses
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const saved = await createAudit({
+        pipeline_item_id: selectedItem.id,
+        who: auditForm.who || null,
+        what: auditForm.what || null,
+        when_context: auditForm.when_context || null,
+        where_context: auditForm.where_context || null,
+        why_context: auditForm.why_context || null,
+        how_context: auditForm.how_context || null,
+        completeness_score: Math.max(0, Math.min(100, Number(auditForm.completeness_score) || 0)),
+        weaknesses,
+        recommended_formats: selectedItem.source_type === 'diary_storyworthy' ? ['blog_story'] : ['blog_story', 'portal_news'],
+        verdict: auditForm.verdict,
+      });
+      setLatestAudit(saved);
+      const nextStatus: ContentFunnelStatus = saved.verdict === 'approved' ? 'audited' : 'needs_info';
+      await updatePipelineItemStatus(selectedItem.id, nextStatus);
+      setItems((prev) => prev.map((p) => (p.id === selectedItem.id ? { ...p, status: nextStatus } : p)));
+      setRows((prev) => prev.map((r) => (r.pipeline_item?.id === selectedItem.id ? { ...r, pipeline_item: { ...r.pipeline_item!, status: nextStatus } } : r)));
+      push(`Audit tersimpan (${saved.completeness_score}/100).`, 'success');
+    } catch (err) {
+      push(err instanceof Error ? err.message : 'Gagal menyimpan audit.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -283,19 +367,56 @@ export default function PipelinePage() {
                       <SourceBadge source={selectedItem.source_type} />
                       <StatusBadge status={selectedItem.status} />
                       <p className="text-sm font-semibold text-slate-900">{selectedItem.title}</p>
+                      {latestAudit && <span className="text-xs text-slate-500">Skor terakhir: {latestAudit.completeness_score}/100</span>}
                     </div>
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                      <p className="font-semibold">Audit 5W1H (MVP)</p>
-                      <p className="mt-1">Integrasi AI audit (Extractor/Critic) adalah langkah berikutnya. Untuk sekarang, gunakan status manual sebagai quality gate: tandai <b>Needs Info</b> atau <b>Audited</b> setelah review.</p>
-                    </div>
+
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Snapshot Sumber</p>
-                      <p className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">{selectedItem.raw_snapshot}</p>
+                      <p className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 max-h-48 overflow-auto">{selectedItem.raw_snapshot}</p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <SecondaryButton onClick={() => void handleMarkStatus(selectedItem, 'needs_info')} disabled={busyId === selectedItem.id}>Tandai Needs Info</SecondaryButton>
-                      <Button onClick={() => void handleMarkStatus(selectedItem, 'audited')} disabled={busyId === selectedItem.id}>Tandai Audited</Button>
-                      <button type="button" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50" onClick={() => void handleMarkStatus(selectedItem, 'raw')} disabled={busyId === selectedItem.id}>Kembalikan ke Raw</button>
+
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {([
+                        ['who', 'Who'],
+                        ['what', 'What'],
+                        ['when_context', 'When'],
+                        ['where_context', 'Where'],
+                        ['why_context', 'Why'],
+                        ['how_context', 'How'],
+                      ] as const).map(([key, label]) => (
+                        <label key={key} className="block">
+                          <span className="mb-1 block text-xs font-semibold text-slate-700">{label}</span>
+                          <textarea
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                            rows={2}
+                            value={auditForm[key]}
+                            onChange={(e) => setAuditForm((p) => ({ ...p, [key]: e.target.value }))}
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-slate-700">Skor kelengkapan (0-100)</span>
+                        <input type="number" min={0} max={100} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={auditForm.completeness_score} onChange={(e) => setAuditForm((p) => ({ ...p, completeness_score: Number(e.target.value) }))} />
+                      </label>
+                      <label className="block md:col-span-2">
+                        <span className="mb-1 block text-xs font-semibold text-slate-700">Kelemahan (1 baris = 1 poin)</span>
+                        <textarea className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" rows={2} value={auditForm.weaknesses} onChange={(e) => setAuditForm((p) => ({ ...p, weaknesses: e.target.value }))} />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="text-xs font-semibold text-slate-700">Verdict</label>
+                      <select className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm" value={auditForm.verdict} onChange={(e) => setAuditForm((p) => ({ ...p, verdict: e.target.value as 'approved' | 'needs_info' }))}>
+                        <option value="needs_info">needs_info</option>
+                        <option value="approved">approved</option>
+                      </select>
+                      <Button onClick={() => void handleSaveAudit()} disabled={busyId === selectedItem.id}>
+                        {busyId === selectedItem.id ? 'Menyimpan...' : 'Simpan Audit'}
+                      </Button>
+                      <SecondaryButton onClick={() => void handleMarkStatus(selectedItem, 'raw')} disabled={busyId === selectedItem.id}>Kembalikan ke Raw</SecondaryButton>
                     </div>
                   </>
                 )}

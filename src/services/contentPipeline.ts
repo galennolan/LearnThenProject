@@ -1,7 +1,9 @@
 ﻿import { supabase } from '../lib/supabaseClient';
 import type { DiaryEntry, LearningItem, LearningNote } from '../types';
 import type {
+  ContentFormat,
   ContentFunnelStatus,
+  ContentNoteAudit,
   ContentPipelineItem,
   ContentSourceType,
   InboxSourceRow,
@@ -108,8 +110,9 @@ export async function listInboxSources(): Promise<InboxSourceRow[]> {
   const diaryRows: InboxSourceRow[] = diaries.map((d) => ({
     source_type: 'diary_storyworthy',
     source_id: d.id,
-    title: `Diary ${d.entry_date} — ${clip(d.content, 50) || 'Tanpa judul'}`,
+    title: `Diary ${d.entry_date} - ${clip(d.content, 50) || 'Tanpa judul'}`,
     excerpt: clip(d.content, 140),
+    raw_content: (d.content || '').trim(),
     date: d.entry_date || d.created_at,
     pipeline_item: pipelineBySource.get(`diary:${d.id}`) ?? null,
   }));
@@ -117,15 +120,64 @@ export async function listInboxSources(): Promise<InboxSourceRow[]> {
   const noteRows: InboxSourceRow[] = notes.map((n) => {
     const item = itemById.get(n.learning_item_id);
     const baseTitle = item?.title || 'Catatan Belajar';
+    const contextParts = [
+      item?.title ? `Judul materi: ${item.title}` : '',
+      item?.topic ? `Topik: ${item.topic}` : '',
+      item?.learning_goal ? `Tujuan belajar: ${item.learning_goal}` : '',
+    ].filter(Boolean);
+    const bodyParts = [
+      n.understanding ? `Pemahaman:\n${n.understanding}` : '',
+      n.critical_comment ? `Komentar kritis:\n${n.critical_comment}` : '',
+      n.questions ? `Pertanyaan:\n${n.questions}` : '',
+      n.ideas ? `Ide:\n${n.ideas}` : '',
+    ].filter(Boolean);
+    const raw = [...contextParts, ...bodyParts].join('\n\n').trim();
     return {
       source_type: 'learning_note',
       source_id: n.id,
       title: `${baseTitle}`,
-      excerpt: clip(n.understanding || n.content || '', 140),
+      excerpt: clip(n.understanding || '', 140),
+      raw_content: raw || n.understanding || '',
       date: n.created_at,
       pipeline_item: pipelineBySource.get(`note:${n.id}`) ?? null,
     };
   });
 
   return [...diaryRows, ...noteRows].sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+export async function listAudits(pipelineItemId: string): Promise<ContentNoteAudit[]> {
+  const { data, error } = await supabase
+    .from('content_note_audits')
+    .select('*')
+    .eq('pipeline_item_id', pipelineItemId)
+    .order('audited_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ContentNoteAudit[];
+}
+
+export async function createAudit(input: {
+  pipeline_item_id: string;
+  who: string | null;
+  what: string | null;
+  when_context: string | null;
+  where_context: string | null;
+  why_context: string | null;
+  how_context: string | null;
+  completeness_score: number;
+  weaknesses: string[];
+  recommended_formats: ContentFormat[];
+  verdict: 'approved' | 'needs_info';
+}): Promise<ContentNoteAudit> {
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth.user?.id;
+  if (!userId) throw new Error('Harus login.');
+
+  const { data, error } = await supabase
+    .from('content_note_audits')
+    .insert({ ...input, user_id: userId })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as ContentNoteAudit;
 }

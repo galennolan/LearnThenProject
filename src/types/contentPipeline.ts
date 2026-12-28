@@ -89,6 +89,7 @@ export interface InboxSourceRow {
   source_id: string;
   title: string;
   excerpt: string;
+  raw_content: string;
   date: string;
   pipeline_item?: ContentPipelineItem | null;
 }
