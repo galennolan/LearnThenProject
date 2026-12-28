@@ -28,6 +28,12 @@ export function saveAiSettings(settings: AiSettings) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 }
 
+const AUTHOR_PERSPECTIVE = `Perspektif penulis (gunakan sebagai lensa, tidak saklek):
+- Latar belakang: dosen Sistem Informasi / Teknik Informatika, berdomisili di Surakarta.
+- Kuat di: sistem informasi, komputer/teknologi, marketing, ekonomi/bisnis, filsafat.
+- Gaya: grounded, praktis, reflektif, bisa mengaitkan konsep teknis dengan dampak manusia/bisnis/masyarakat.
+- Jangan memaksakan semua lensa sekaligus; pilih yang paling relevan dengan isi catatan.`;
+
 export function build5W1HPrompt(input: {
   sourceType: 'diary_storyworthy' | 'learning_note';
   title: string;
@@ -36,6 +42,8 @@ export function build5W1HPrompt(input: {
   return `Kamu adalah editor audit konten. Analisis catatan berikut berdasarkan tipe sumbernya:
 - diary_storyworthy (sumber: diary.content, konteks tanggal ada di judul/snapshot): nilai momen perubahan, detail konkret, emosi, dan pelajaran akhir.
 - learning_note (sumber: learning_notes.understanding + konteks learning_items): nilai kejelasan konsep, bukti/contoh, relevansi audiens, dan struktur.
+
+${AUTHOR_PERSPECTIVE}
 
 Keluarkan HANYA JSON valid dengan schema:
 {
@@ -56,6 +64,7 @@ Aturan:
 - weaknesses array string, spesifik dan actionable.
 - recommended_formats hanya boleh berisi "blog_story" dan/atau "portal_news".
 - verdict "approved" hanya jika informasi inti cukup jelas; jika tidak "needs_info".
+- Saat menilai/menulis why dan how, pertimbangkan relevansi ke audiens (mahasiswa/praktisi/umum) dan konteks lokal (Surakarta/Indonesia) bila relevan.
 - Jangan menambah teks di luar JSON.
 
 ---
@@ -98,6 +107,8 @@ export function buildWritingPrompt(input: {
   if (input.format === 'blog_story') {
     return `Kamu adalah penulis blog. Tulis draf artikel blog story/reflektif dalam Bahasa Indonesia.
 
+${AUTHOR_PERSPECTIVE}
+
 ${facts}
 
 Sumber (${input.sourceType}): ${input.title}
@@ -107,12 +118,15 @@ ${input.snapshot}
 Instruksi format blog_story:
 - Gunakan hook emosional yang kuat di pembuka.
 - Struktur: masalah/konteks -> titik balik -> insight/pelajaran.
-- Nada reflektif, manusiawi, spesifik.
+- Nada reflektif, manusiawi, spesifik, grounded.
+- Kaitkan insight dengan lensa yang relevan (marketing/ekonomi/filsafat/sistem informasi-komputer/dunia dosen) bila natural; jangan dipaksakan.
 - JANGAN mengarang fakta di luar 5W1H/sumber. Jika ada celah info, tulis "[PERLU INFO: ...]".
 - Beri judul yang menarik, lalu isi artikel.`;
   }
 
   return `Kamu adalah jurnalis/editor portal berita. Tulis draf berita/analisis portal dalam Bahasa Indonesia.
+
+${AUTHOR_PERSPECTIVE}
 
 ${facts}
 
@@ -123,7 +137,8 @@ ${input.snapshot}
 Instruksi format portal_news:
 - Gunakan piramida terbalik: lead 5W1H padat di paragraf pertama.
 - Lanjutkan konteks, detail penting, dan dampak/relevansi publik.
-- Nada informatif, jelas, objektif.
+- Nada informatif, jelas, objektif, tetap grounded.
+- Bila relevan, beri sudut pandang dampak ke bisnis/teknologi/pendidikan/masyarakat lokal (Surakarta/Indonesia) tanpa mengarang fakta.
 - JANGAN mengarang fakta di luar 5W1H/sumber. Jika ada celah info, tulis "[PERLU INFO: ...]".
 - Sertakan judul berita yang tajam.`;
 }
