@@ -9,6 +9,7 @@ import {
   listInboxSources,
   listPipelineItems,
   updatePipelineItemStatus,
+  updatePipelineSnapshot,
 } from '../services/contentPipeline';
 import type {
   ContentFunnelStatus,
@@ -258,6 +259,29 @@ export default function PipelinePage() {
     }
   };
 
+  const handleRefreshSnapshot = async () => {
+    if (!selectedItem) return;
+    const sourceRow = rows.find(
+      (r) =>
+        (selectedItem.diary_id && r.source_type === 'diary_storyworthy' && r.source_id === selectedItem.diary_id) ||
+        (selectedItem.learning_note_id && r.source_type === 'learning_note' && r.source_id === selectedItem.learning_note_id),
+    );
+    if (!sourceRow || !sourceRow.raw_content.trim()) {
+      push('Sumber asli tidak ditemukan untuk di-refresh.', 'error');
+      return;
+    }
+    setBusyId(selectedItem.id);
+    try {
+      await updatePipelineSnapshot(selectedItem.id, sourceRow.raw_content, sourceRow.title);
+      setItems((prev) => prev.map((p) => (p.id === selectedItem.id ? { ...p, raw_snapshot: sourceRow.raw_content, title: sourceRow.title } : p)));
+      push('Snapshot diperbarui dari sumber asli (konten utuh).', 'success');
+    } catch (err) {
+      push(err instanceof Error ? err.message : 'Gagal refresh snapshot.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleApplyJson = () => {
     try {
       applyJsonToForm(aiJson);
@@ -495,8 +519,13 @@ export default function PipelinePage() {
                     </div>
 
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Snapshot Sumber</p>
-                      <p className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 max-h-48 overflow-auto">{selectedItem.raw_snapshot}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Snapshot Sumber</p>
+                        <button type="button" className="ml-auto text-[11px] font-medium text-slate-600 underline disabled:opacity-50" onClick={() => void handleRefreshSnapshot()} disabled={busyId === selectedItem.id}>
+                          Refresh dari sumber asli
+                        </button>
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 max-h-56 overflow-auto">{selectedItem.raw_snapshot}</p>
                     </div>
 
                     <div className="grid gap-3 md:grid-cols-2">

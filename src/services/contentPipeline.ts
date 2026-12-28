@@ -74,6 +74,13 @@ export async function updatePipelineItemStatus(id: string, status: ContentFunnel
   if (error) throw new Error(error.message);
 }
 
+export async function updatePipelineSnapshot(id: string, raw_snapshot: string, title?: string): Promise<void> {
+  const payload: Record<string, string> = { raw_snapshot, updated_at: new Date().toISOString() };
+  if (title) payload.title = title;
+  const { error } = await supabase.from('content_pipeline_items').update(payload).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
 export async function listInboxSources(): Promise<InboxSourceRow[]> {
   const [diariesRes, notesRes, itemsRes, pipelineItems] = await Promise.all([
     supabase
@@ -143,7 +150,8 @@ export async function listInboxSources(): Promise<InboxSourceRow[]> {
     };
   });
 
-  return [...diaryRows, ...noteRows].sort((a, b) => (a.date < b.date ? 1 : -1));
+  // Urutkan dari yang terlama agar progres kronologis
+  return [...diaryRows, ...noteRows].sort((a, b) => (a.date > b.date ? 1 : -1));
 }
 
 export async function listAudits(pipelineItemId: string): Promise<ContentNoteAudit[]> {
