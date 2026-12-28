@@ -1,6 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, Loading, SecondaryButton } from '../components/ui';
 import { useToast } from '../hooks/useToast';
+import { analyze5W1H, getAiSettings, saveAiSettings, type AiSettings } from '../services/ai';
 import {
   createAudit,
   createPipelineItem,
@@ -86,6 +87,10 @@ export default function PipelinePage() {
     weaknesses: '',
     verdict: 'needs_info' as 'approved' | 'needs_info',
   });
+  const [aiSettings, setAiSettings] = useState<AiSettings>(() => getAiSettings());
+  const [showAiSettings, setShowAiSettings] = useState(false);
+  const [aiJson, setAiJson] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -134,8 +139,10 @@ export default function PipelinePage() {
     const id = selectedItem?.id;
     if (!id) {
       setLatestAudit(null);
+      setAiJson('');
       return;
     }
+    setAiJson('');
     void (async () => {
       try {
         const audits = await listAudits(id);
@@ -206,6 +213,68 @@ export default function PipelinePage() {
     }
   };
 
+  const applyJsonToForm = (jsonText: string) => {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    const weaknesses = Array.isArray(parsed.weaknesses)
+      ? parsed.weaknesses.map((w) => String(w))
+      : typeof parsed.weaknesses === 'string'
+        ? [parsed.weaknesses]
+        : [];
+    const verdict = parsed.verdict === 'approved' ? 'approved' : 'needs_info';
+    const scoreNum = Number(parsed.completeness_score ?? 0);
+    setAuditForm({
+      who: (parsed.who as string | null) ?? '',
+      what: (parsed.what as string | null) ?? '',
+      when_context: (parsed.when as string | null) ?? (parsed.when_context as string | null) ?? '',
+      where_context: (parsed.where as string | null) ?? (parsed.where_context as string | null) ?? '',
+      why_context: (parsed.why as string | null) ?? (parsed.why_context as string | null) ?? '',
+      how_context: (parsed.how as string | null) ?? (parsed.how_context as string | null) ?? '',
+      completeness_score: Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, scoreNum)) : 0,
+      weaknesses: weaknesses.join('\n'),
+      verdict,
+    });
+  };
+
+  const handleAnalyzeAi = async () => {
+    if (!selectedItem) return;
+    setAiBusy(true);
+    try {
+      const json = await analyze5W1H({
+        sourceType: selectedItem.source_type,
+        title: selectedItem.title,
+        content: selectedItem.raw_snapshot,
+      });
+      setAiJson(json);
+      applyJsonToForm(json);
+      push('Analisis AI selesai. Review JSON lalu simpan audit.', 'success');
+    } catch (err) {
+      push(err instanceof Error ? err.message : 'Gagal analisis AI.', 'error');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleApplyJson = () => {
+    try {
+      applyJsonToForm(aiJson);
+      push('JSON diterapkan ke form 5W1H.', 'success');
+    } catch (err) {
+      push(err instanceof Error ? err.message : 'JSON tidak valid.', 'error');
+    }
+  };
+
+  const handleUploadJson = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setAiJson(text);
+      applyJsonToForm(text);
+      push('JSON diupload dan diterapkan ke form.', 'success');
+    } catch (err) {
+      push(err instanceof Error ? err.message : 'Gagal membaca file JSON.', 'error');
+    }
+  };
+
   const handleSaveAudit = async () => {
     if (!selectedItem) return;
     setBusyId(selectedItem.id);
@@ -214,6 +283,21 @@ export default function PipelinePage() {
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean);
+      let recommended: Array<'blog_story' | 'portal_news'> =
+        selectedItem.source_type === 'diary_storyworthy' ? ['blog_story'] : ['blog_story', 'portal_news'];
+      try {
+        if (aiJson.trim()) {
+          const parsed = JSON.parse(aiJson) as { recommended_formats?: unknown };
+          if (Array.isArray(parsed.recommended_formats)) {
+            const filtered = parsed.recommended_formats.filter(
+              (f): f is 'blog_story' | 'portal_news' => f === 'blog_story' || f === 'portal_news',
+            );
+            if (filtered.length > 0) recommended = filtered;
+          }
+        }
+      } catch {
+        /* ignore parse error, use default */
+      }
       const saved = await createAudit({
         pipeline_item_id: selectedItem.id,
         who: auditForm.who || null,
@@ -224,7 +308,7 @@ export default function PipelinePage() {
         how_context: auditForm.how_context || null,
         completeness_score: Math.max(0, Math.min(100, Number(auditForm.completeness_score) || 0)),
         weaknesses,
-        recommended_formats: selectedItem.source_type === 'diary_storyworthy' ? ['blog_story'] : ['blog_story', 'portal_news'],
+        recommended_formats: recommended,
         verdict: auditForm.verdict,
       });
       setLatestAudit(saved);
@@ -370,6 +454,57 @@ export default function PipelinePage() {
                       {latestAudit && <span className="text-xs text-slate-500">Skor terakhir: {latestAudit.completeness_score}/100</span>}
                     </div>
 
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900">Analisis AI → JSON 5W1H</p>
+                        <button type="button" className="ml-auto text-xs font-medium text-slate-600 underline" onClick={() => setShowAiSettings((v) => !v)}>
+                          {showAiSettings ? 'Tutup Pengaturan AI' : 'Pengaturan AI'}
+                        </button>
+                      </div>
+
+                      {showAiSettings && (
+                        <div className="grid gap-2 md:grid-cols-3">
+                          <label className="block">
+                            <span className="mb-1 block text-[11px] font-medium text-slate-600">Base URL</span>
+                            <input className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" value={aiSettings.baseUrl} onChange={(e) => setAiSettings((p) => ({ ...p, baseUrl: e.target.value }))} placeholder="https://api.openai.com/v1" />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[11px] font-medium text-slate-600">Model</span>
+                            <input className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" value={aiSettings.model} onChange={(e) => setAiSettings((p) => ({ ...p, model: e.target.value }))} placeholder="gpt-4o-mini" />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[11px] font-medium text-slate-600">API Key</span>
+                            <input type="password" className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" value={aiSettings.apiKey} onChange={(e) => setAiSettings((p) => ({ ...p, apiKey: e.target.value }))} placeholder="sk-..." />
+                          </label>
+                          <div className="md:col-span-3">
+                            <SecondaryButton onClick={() => { saveAiSettings(aiSettings); push('Pengaturan AI disimpan.', 'success'); }}>Simpan Pengaturan</SecondaryButton>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button onClick={() => void handleAnalyzeAi()} disabled={aiBusy || !selectedItem}>
+                          {aiBusy ? 'Menganalisis...' : 'Analisa dengan AI'}
+                        </Button>
+                        <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                          Upload JSON
+                          <input type="file" accept="application/json,.json" className="hidden" onChange={(e) => void handleUploadJson(e.target.files?.[0] ?? null)} />
+                        </label>
+                        <SecondaryButton onClick={handleApplyJson} disabled={!aiJson.trim()}>Terapkan JSON ke Form</SecondaryButton>
+                      </div>
+
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-slate-700">Hasil JSON (bisa diedit sebelum diterapkan/disimpan)</span>
+                        <textarea
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs outline-none focus:border-slate-900"
+                          rows={10}
+                          value={aiJson}
+                          onChange={(e) => setAiJson(e.target.value)}
+                          placeholder='{"who": "...", "what": "...", "when": "...", "where": "...", "why": "...", "how": "...", "completeness_score": 0, "weaknesses": ["..."], "recommended_formats": ["blog_story"], "verdict": "needs_info"}'
+                        />
+                      </label>
+                    </div>
+
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Snapshot Sumber</p>
                       <p className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 max-h-48 overflow-auto">{selectedItem.raw_snapshot}</p>
@@ -414,7 +549,7 @@ export default function PipelinePage() {
                         <option value="approved">approved</option>
                       </select>
                       <Button onClick={() => void handleSaveAudit()} disabled={busyId === selectedItem.id}>
-                        {busyId === selectedItem.id ? 'Menyimpan...' : 'Simpan Audit'}
+                        {busyId === selectedItem.id ? 'Menyimpan...' : 'Simpan Audit ke DB'}
                       </Button>
                       <SecondaryButton onClick={() => void handleMarkStatus(selectedItem, 'raw')} disabled={busyId === selectedItem.id}>Kembalikan ke Raw</SecondaryButton>
                     </div>
