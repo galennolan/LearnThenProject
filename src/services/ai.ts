@@ -66,3 +66,64 @@ title: ${input.title}
 content:
 ${input.content}`;
 }
+
+export function buildWritingPrompt(input: {
+  format: 'blog_story' | 'portal_news';
+  sourceType: 'diary_storyworthy' | 'learning_note';
+  title: string;
+  snapshot: string;
+  audit: {
+    who?: string | null;
+    what?: string | null;
+    when?: string | null;
+    where?: string | null;
+    why?: string | null;
+    how?: string | null;
+    completeness_score?: number;
+    weaknesses?: string[];
+  } | null;
+}): string {
+  const facts = input.audit
+    ? `Fakta 5W1H (hasil audit, jangan diubah/ditambah):
+- Who: ${input.audit.who || '-'}
+- What: ${input.audit.what || '-'}
+- When: ${input.audit.when || '-'}
+- Where: ${input.audit.where || '-'}
+- Why: ${input.audit.why || '-'}
+- How: ${input.audit.how || '-'}
+- Skor kelengkapan: ${input.audit.completeness_score ?? '-'}
+- Kelemahan yang harus dihindari: ${(input.audit.weaknesses || []).join('; ') || '-'}`
+    : 'Fakta 5W1H: belum ada audit. Jangan mengarang fakta; tandai bagian yang butuh info.';
+
+  if (input.format === 'blog_story') {
+    return `Kamu adalah penulis blog. Tulis draf artikel blog story/reflektif dalam Bahasa Indonesia.
+
+${facts}
+
+Sumber (${input.sourceType}): ${input.title}
+Isi sumber:
+${input.snapshot}
+
+Instruksi format blog_story:
+- Gunakan hook emosional yang kuat di pembuka.
+- Struktur: masalah/konteks -> titik balik -> insight/pelajaran.
+- Nada reflektif, manusiawi, spesifik.
+- JANGAN mengarang fakta di luar 5W1H/sumber. Jika ada celah info, tulis "[PERLU INFO: ...]".
+- Beri judul yang menarik, lalu isi artikel.`;
+  }
+
+  return `Kamu adalah jurnalis/editor portal berita. Tulis draf berita/analisis portal dalam Bahasa Indonesia.
+
+${facts}
+
+Sumber (${input.sourceType}): ${input.title}
+Isi sumber:
+${input.snapshot}
+
+Instruksi format portal_news:
+- Gunakan piramida terbalik: lead 5W1H padat di paragraf pertama.
+- Lanjutkan konteks, detail penting, dan dampak/relevansi publik.
+- Nada informatif, jelas, objektif.
+- JANGAN mengarang fakta di luar 5W1H/sumber. Jika ada celah info, tulis "[PERLU INFO: ...]".
+- Sertakan judul berita yang tajam.`;
+}

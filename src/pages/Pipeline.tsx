@@ -1,7 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, Loading, SecondaryButton } from '../components/ui';
 import { useToast } from '../hooks/useToast';
-import { build5W1HPrompt } from '../services/ai';
+import { build5W1HPrompt, buildWritingPrompt } from '../services/ai';
 import {
   createAudit,
   createPipelineItem,
@@ -240,22 +240,42 @@ export default function PipelinePage() {
     });
   };
 
-  const handleCopyPrompt = async () => {
+  const copyText = async (text: string, okMessage: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) return true;
+      } catch {
+        /* ignore */
+      }
+    }
+    push(okMessage, 'error');
+    return false;
+  };
+
+  const handleCopyAuditPrompt = async () => {
     if (!selectedItem) return;
     const prompt = build5W1HPrompt({
       sourceType: selectedItem.source_type,
       title: selectedItem.title,
       content: selectedItem.raw_snapshot,
     });
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const ok = await copyText(prompt, 'Gagal copy otomatis. Silakan copy manual dari kotak prompt.');
+    if (ok) {
       setPromptCopied(true);
       setTimeout(() => setPromptCopied(false), 1500);
-      push('Prompt disalin. Paste ke AI pilihanmu, lalu tempel JSON hasilnya di sini.', 'success');
-    } catch {
-      // fallback
-      setAiJson(prompt);
-      push('Gagal akses clipboard. Prompt ditampilkan di textarea JSON sementara (copy manual).', 'error');
+      push('Prompt audit 5W1H disalin. Paste ke AI pilihanmu, lalu tempel JSON hasilnya.', 'success');
     }
   };
 
@@ -484,13 +504,13 @@ export default function PipelinePage() {
 
                     <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">Prompt AI (copy → pakai AI mana saja → paste JSON)</p>
-                        <p className="mt-1 text-xs text-slate-500">1) Salin prompt, 2) jalankan di ChatGPT/Gemini/Claude/dll, 3) paste JSON hasilnya di bawah, 4) terapkan & simpan.</p>
+                        <p className="text-sm font-semibold text-slate-900">Audit 5W1H dengan AI (eksternal)</p>
+                        <p className="mt-1 text-xs text-slate-500">1) Copy prompt audit, 2) jalankan di AI pilihanmu, 3) paste JSON hasilnya, 4) terapkan ke form, 5) simpan audit. Bisa diulang untuk improve.</p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <Button onClick={() => void handleCopyPrompt()} disabled={!selectedItem}>
-                          {promptCopied ? 'Prompt Tersalin' : 'Copy Prompt AI'}
+                        <Button onClick={() => void handleCopyAuditPrompt()} disabled={!selectedItem}>
+                          {promptCopied ? 'Prompt Tersalin' : 'Copy Prompt Audit 5W1H'}
                         </Button>
                         <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
                           Upload JSON
@@ -499,12 +519,15 @@ export default function PipelinePage() {
                         <SecondaryButton onClick={handleApplyJson} disabled={!aiJson.trim()}>Terapkan JSON ke Form</SecondaryButton>
                       </div>
 
-                      <details className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                        <summary className="cursor-pointer text-xs font-medium text-slate-700">Lihat prompt yang akan disalin</summary>
-                        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap text-[11px] text-slate-600">
-                          {selectedItem ? build5W1HPrompt({ sourceType: selectedItem.source_type, title: selectedItem.title, content: selectedItem.raw_snapshot }) : ''}
-                        </pre>
-                      </details>
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-slate-700">Prompt Audit (bisa dicopy manual)</span>
+                        <textarea
+                          readOnly
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-700"
+                          rows={8}
+                          value={selectedItem ? build5W1HPrompt({ sourceType: selectedItem.source_type, title: selectedItem.title, content: selectedItem.raw_snapshot }) : ''}
+                        />
+                      </label>
 
                       <label className="block">
                         <span className="mb-1 block text-xs font-semibold text-slate-700">Paste JSON hasil AI di sini</span>
@@ -579,32 +602,62 @@ export default function PipelinePage() {
 
           {tab === 'prompt' && (
             <Card className="space-y-4">
-              <p className="text-sm font-semibold text-slate-900">Prompt Studio &amp; Personalisasi</p>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Prompt Studio (Prompt Siap Pakai)</p>
+                <p className="mt-1 text-xs text-slate-500">Gunakan hasil audit 5W1H untuk menghasilkan prompt penulisan. Copy prompt lalu jalankan di AI pilihanmu untuk membuat draft Blog Story / Portal News.</p>
+              </div>
               {!selectedItem ? (
-                <p className="text-sm text-slate-500">Pilih/siapkan item di tab Audit dulu.</p>
+                <p className="text-sm text-slate-500">Pilih item di tab Audit dulu.</p>
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <SourceBadge source={selectedItem.source_type} />
                     <StatusBadge status={selectedItem.status} />
                     <span className="text-sm font-medium text-slate-800">{selectedItem.title}</span>
+                    {latestAudit ? <span className="text-xs text-slate-500">Audit: {latestAudit.completeness_score}/100 ({latestAudit.verdict})</span> : <span className="text-xs text-amber-700">Belum ada audit tersimpan (prompt tetap bisa dibuat, tapi lebih baik audit dulu).</span>}
                   </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="rounded-xl border border-slate-200 p-3">
-                      <p className="text-sm font-semibold text-slate-900">Blueprint: Blog Story</p>
-                      <p className="mt-1 text-xs text-slate-600">Hook emosional → masalah → titik balik → insight. Jangan mengarang fakta di luar 5W1H.</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 p-3">
-                      <p className="text-sm font-semibold text-slate-900">Blueprint: Portal News</p>
-                      <p className="mt-1 text-xs text-slate-600">Lead 5W1H padat (piramida terbalik) → konteks → detail penting → batasan data.</p>
-                    </div>
-                  </div>
+
+                  {(['blog_story', 'portal_news'] as const).map((format) => {
+                    const prompt = buildWritingPrompt({
+                      format,
+                      sourceType: selectedItem.source_type,
+                      title: selectedItem.title,
+                      snapshot: selectedItem.raw_snapshot,
+                      audit: latestAudit
+                        ? {
+                            who: latestAudit.who,
+                            what: latestAudit.what,
+                            when: latestAudit.when_context,
+                            where: latestAudit.where_context,
+                            why: latestAudit.why_context,
+                            how: latestAudit.how_context,
+                            completeness_score: latestAudit.completeness_score,
+                            weaknesses: latestAudit.weaknesses || [],
+                          }
+                        : null,
+                    });
+                    const label = format === 'blog_story' ? 'Blog Story' : 'Portal News';
+                    return (
+                      <div key={format} className="rounded-xl border border-slate-200 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-900">Prompt Siap Pakai: {label}</p>
+                          <div className="ml-auto">
+                            <SecondaryButton onClick={async () => {
+                              const ok = await copyText(prompt, 'Gagal copy otomatis. Silakan copy manual dari kotak prompt.');
+                              if (ok) push(`Prompt ${label} disalin.`, 'success');
+                            }}>Copy Prompt {label}</SecondaryButton>
+                          </div>
+                        </div>
+                        <textarea readOnly className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-700" rows={10} value={prompt} />
+                      </div>
+                    );
+                  })}
+
                   <div className="flex flex-wrap gap-2">
                     <SecondaryButton onClick={() => void handleMarkStatus(selectedItem, 'prompt_selected')} disabled={busyId === selectedItem.id}>Tandai Prompt Selected</SecondaryButton>
                     <Button onClick={() => void handleMarkStatus(selectedItem, 'personalized')} disabled={busyId === selectedItem.id}>Tandai Personalized</Button>
                     <Button onClick={() => void handleMarkStatus(selectedItem, 'approved')} disabled={busyId === selectedItem.id}>Approve for Posting</Button>
                   </div>
-                  <p className="text-xs text-slate-500">Catatan: generator draft AI & penyimpanan prompt/draft ke tabel <code>content_prompts</code>/<code>content_drafts</code> akan dihubungkan pada iterasi berikutnya.</p>
                 </>
               )}
             </Card>
