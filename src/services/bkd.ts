@@ -7,7 +7,7 @@ import {
   parseDriveInventoryCsv,
   splitFileNameAndExt,
 } from '../lib/bkdFileStandardizer';
-import { buildAuditedDriveSeedBundle } from '../lib/bkdDriveAuditSeed';
+import { buildAllAuditedSemestersBundle } from '../lib/bkdDriveAuditSeed';
 import {
   DEFAULT_DRIVE_INTERNAL_URL,
   DEFAULT_DRIVE_SISTER_URL,
@@ -471,80 +471,94 @@ export async function seedPresetEntriesForPeriod(periodId: string): Promise<BkdE
   return presets;
 }
 
-export async function seedAuditedDriveDataForPeriod(periodId: string): Promise<{
-  documents: BkdDocument[];
-  entries: BkdEntry[];
-  entryDocuments: BkdEntryDocument[];
-}> {
+export async function seedAuditedDriveSemesters(): Promise<BkdStateSnapshot> {
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth?.user?.id || 'local';
   const local = readLocalState();
 
-  const bundle = buildAuditedDriveSeedBundle(userId, periodId, makeId);
+  const bundle = buildAllAuditedSemestersBundle(userId, makeId);
+
+  const periodIdByName = new Map<string, string>();
+  const periodsToAdd: BkdPeriod[] = [];
+  for (const p of bundle.periods) {
+    const existing = local.periods.find(
+      (ex) => ex.name.trim().toLowerCase() === p.name.trim().toLowerCase()
+    );
+    if (existing) {
+      periodIdByName.set(p.id, existing.id);
+    } else {
+      periodIdByName.set(p.id, p.id);
+      periodsToAdd.push(p);
+    }
+  }
 
   const existingDriveIds = new Set(
     local.documents
-      .filter((d) => d.period_id === periodId && d.drive_file_id)
+      .filter((d) => d.drive_file_id)
       .map((d) => d.drive_file_id as string)
   );
-  const newDocs = bundle.documents.filter(
-    (d) => !d.drive_file_id || !existingDriveIds.has(d.drive_file_id)
-  );
+  const docsToAdd: BkdDocument[] = [];
+  const docIdMap = new Map<string, string>();
 
-  const docIdRemap = new Map<string, string>();
   for (const d of bundle.documents) {
-    const existingMatch = local.documents.find(
-      (ex) => ex.period_id === periodId && ex.drive_file_id && ex.drive_file_id === d.drive_file_id
-    );
-    docIdRemap.set(d.id, existingMatch ? existingMatch.id : d.id);
+    const mappedPeriodId = periodIdByName.get(d.period_id) || d.period_id;
+    const existingDoc = d.drive_file_id
+      ? local.documents.find((ex) => ex.drive_file_id === d.drive_file_id)
+      : undefined;
+    if (existingDoc && existingDriveIds.has(d.drive_file_id!)) {
+      docIdMap.set(d.id, existingDoc.id);
+    } else {
+      const nextDoc = { ...d, period_id: mappedPeriodId };
+      docsToAdd.push(nextDoc);
+      docIdMap.set(d.id, nextDoc.id);
+    }
   }
 
-  const existingEntryTitles = new Set(
-    local.entries
-      .filter((e) => e.period_id === periodId)
-      .map((e) => `${e.version}:${e.title.toLowerCase()}`)
+  const existingEntryKeys = new Set(
+    local.entries.map((e) => `${e.period_id}:${e.version}:${e.title.toLowerCase()}`)
   );
-  const newEntries = bundle.entries.filter(
-    (e) => !existingEntryTitles.has(`${e.version}:${e.title.toLowerCase()}`)
-  );
-  const newEntryIds = new Set(newEntries.map((e) => e.id));
+  const entriesToAdd: BkdEntry[] = [];
+  const newEntryIds = new Set<string>();
 
-  const newLinks = bundle.entryDocuments
+  for (const e of bundle.entries) {
+    const mappedPeriodId = periodIdByName.get(e.period_id) || e.period_id;
+    const key = `${mappedPeriodId}:${e.version}:${e.title.toLowerCase()}`;
+    if (!existingEntryKeys.has(key)) {
+      const nextEntry = { ...e, period_id: mappedPeriodId };
+      entriesToAdd.push(nextEntry);
+      newEntryIds.add(nextEntry.id);
+    }
+  }
+
+  const linksToAdd = bundle.entryDocuments
     .filter((ed) => newEntryIds.has(ed.entry_id))
     .map((ed) => ({
       ...ed,
-      document_id: docIdRemap.get(ed.document_id) || ed.document_id,
+      document_id: docIdMap.get(ed.document_id) || ed.document_id,
     }));
 
   const nextState: BkdStateSnapshot = {
-    periods: local.periods,
-    documents: [...newDocs, ...local.documents],
-    entries: [...local.entries, ...newEntries],
-    entryDocuments: [...local.entryDocuments, ...newLinks],
+    periods: [...periodsToAdd, ...local.periods].sort((a, b) =>
+      b.name.localeCompare(a.name)
+    ),
+    documents: [...docsToAdd, ...local.documents],
+    entries: [...local.entries, ...entriesToAdd],
+    entryDocuments: [...local.entryDocuments, ...linksToAdd],
   };
   writeLocalState(nextState);
 
   try {
     if (userId !== 'local') {
-      if (newDocs.length > 0) {
-        await supabase.from('bkd_documents').insert(newDocs);
-      }
-      if (newEntries.length > 0) {
-        await supabase.from('bkd_entries').insert(newEntries);
-      }
-      if (newLinks.length > 0) {
-        await supabase.from('bkd_entry_documents').insert(newLinks);
-      }
+      if (periodsToAdd.length > 0) await supabase.from('bkd_periods').insert(periodsToAdd);
+      if (docsToAdd.length > 0) await supabase.from('bkd_documents').insert(docsToAdd);
+      if (entriesToAdd.length > 0) await supabase.from('bkd_entries').insert(entriesToAdd);
+      if (linksToAdd.length > 0) await supabase.from('bkd_entry_documents').insert(linksToAdd);
     }
   } catch {
     /* local cache already updated */
   }
 
-  return {
-    documents: newDocs,
-    entries: newEntries,
-    entryDocuments: newLinks,
-  };
+  return nextState;
 }
 
 export async function saveBkdEntry(

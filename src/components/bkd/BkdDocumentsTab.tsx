@@ -124,22 +124,50 @@ export function BkdDocumentsTab({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return documents.filter((d) => {
-      if (folderFilter !== 'ALL' && d.source_folder !== folderFilter) return false;
-      if (fieldFilter === 'UNCLASSIFIED' && d.field !== null) return false;
-      if (fieldFilter !== 'ALL' && fieldFilter !== 'UNCLASSIFIED' && d.field !== fieldFilter) {
-        return false;
-      }
-      if (auditFilter !== 'ALL' && d.audit_status !== auditFilter) return false;
-      if (q) {
-        const hay = `${d.original_name} ${d.recommended_name} ${d.standard_name || ''} ${
-          d.subcategory || ''
-        } ${d.notes || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    const fieldOrder: Record<string, number> = { A: 0, B: 1, C: 2, D: 3 };
+    return documents
+      .filter((d) => {
+        if (folderFilter !== 'ALL' && d.source_folder !== folderFilter) return false;
+        if (fieldFilter === 'UNCLASSIFIED' && d.field !== null) return false;
+        if (fieldFilter !== 'ALL' && fieldFilter !== 'UNCLASSIFIED' && d.field !== fieldFilter) {
+          return false;
+        }
+        if (auditFilter !== 'ALL' && d.audit_status !== auditFilter) return false;
+        if (q) {
+          const hay = `${d.original_name} ${d.recommended_name} ${d.standard_name || ''} ${
+            d.subcategory || ''
+          } ${d.notes || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const fa = a.field ? fieldOrder[a.field] : 9;
+        const fb = b.field ? fieldOrder[b.field] : 9;
+        if (fa !== fb) return fa - fb;
+        return (a.standard_name || a.recommended_name).localeCompare(
+          b.standard_name || b.recommended_name
+        );
+      });
   }, [documents, folderFilter, fieldFilter, auditFilter, search]);
+
+  const groupedByField = useMemo(() => {
+    const groups: Array<{ key: string; label: string; docs: BkdDocument[] }> = [];
+    const order: Array<{ key: BkdField | null; label: string }> = [
+      { key: 'A', label: BKD_FIELD_LABELS.A.title },
+      { key: 'B', label: BKD_FIELD_LABELS.B.title },
+      { key: 'C', label: BKD_FIELD_LABELS.C.title },
+      { key: 'D', label: BKD_FIELD_LABELS.D.title },
+      { key: null, label: 'Belum Diklasifikasikan' },
+    ];
+    for (const g of order) {
+      const docs = filtered.filter((d) => (d.field ?? null) === g.key);
+      if (docs.length > 0) {
+        groups.push({ key: g.key ?? 'NONE', label: g.label, docs });
+      }
+    }
+    return groups;
+  }, [filtered]);
 
   const approvedDocs = useMemo(
     () => documents.filter((d) => d.rename_status === 'approved'),
@@ -510,125 +538,132 @@ export function BkdDocumentsTab({
           </div>
         </Card>
       ) : (
-        /* Mode Registri & Klasifikasi Dokumen (Kartu Ringkas Mobile & Desktop) */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filtered.map((doc) => {
-            const usedIn = usageByDoc.get(doc.id) ?? [];
-            const usedInternal = usedIn.some((e) => e.version === 'internal_bsi');
-            const usedSister = usedIn.some((e) => e.version === 'sister');
+        /* Mode Registri & Klasifikasi Dokumen (Dikelompokkan & Diurutkan per Bidang A-D) */
+        <div className="space-y-5">
+          {groupedByField.map((group) => (
+            <div key={group.key} className="space-y-2.5">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                  {group.label}
+                </h3>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 tabular-nums">
+                  {group.docs.length} file
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {group.docs.map((doc) => {
+                  const usedIn = usageByDoc.get(doc.id) ?? [];
+                  const usedInternal = usedIn.some((e) => e.version === 'internal_bsi');
+                  const usedSister = usedIn.some((e) => e.version === 'sister');
 
-            return (
-              <Card key={doc.id} className="p-3.5 space-y-2.5 flex flex-col justify-between">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                          doc.source_folder === 'sister'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-indigo-50 text-indigo-700'
-                        }`}
-                      >
-                        {doc.source_folder === 'sister' ? 'Folder SISTER' : 'Folder Internal BSI'}
-                      </span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                        {doc.file_format}
-                      </span>
-                      {doc.field && (
-                        <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          Bidang {doc.field}
-                        </span>
-                      )}
-                    </div>
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        BKD_DOC_AUDIT_CLS[doc.audit_status]
-                      }`}
-                    >
-                      {BKD_DOC_AUDIT_LABELS[doc.audit_status]}
-                    </span>
-                  </div>
-
-                  <p className="font-mono text-xs font-bold text-slate-900 break-all">
-                    {doc.standard_name || doc.recommended_name}
-                  </p>
-                  <p className="text-[11px] text-slate-500 break-all">
-                    Nama asli: <span className="text-slate-700">{doc.original_name}</span>
-                    {doc.size_label ? ` · ${doc.size_label}` : ''}
-                    {doc.valid_until ? ` · Berlaku s/d ${doc.valid_until}` : ''}
-                  </p>
-
-                  {/* Pemakaian Lintas Versi BKD */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {usedIn.length === 0 ? (
-                      <span className="text-[11px] text-slate-400">
-                        Belum dihubungkan ke aktivitas BKD
-                      </span>
-                    ) : (
-                      <>
-                        <span className="text-[11px] text-slate-600">
-                          Dipakai di {usedIn.length} aktivitas:
-                        </span>
-                        {usedInternal && (
-                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                            Internal BSI
+                  return (
+                    <Card key={doc.id} className="p-3.5 space-y-2.5 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                doc.source_folder === 'sister'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-indigo-50 text-indigo-700'
+                              }`}
+                            >
+                              {doc.source_folder === 'sister' ? 'SISTER' : 'Internal BSI'}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {doc.file_format}
+                            </span>
+                          </div>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              BKD_DOC_AUDIT_CLS[doc.audit_status]
+                            }`}
+                          >
+                            {BKD_DOC_AUDIT_LABELS[doc.audit_status]}
                           </span>
-                        )}
-                        {usedSister && (
-                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                            SISTER
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
+                        </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
-                  <div className="flex items-center gap-2.5">
-                    {doc.drive_url && isValidUrl(doc.drive_url) && (
-                      <a
-                        href={doc.drive_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold text-indigo-600 hover:underline"
-                      >
-                        Buka Drive ↗
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLinkingDoc(doc);
-                        setTargetEntryId(entries[0]?.id || '');
-                        setTargetKind('kinerja');
-                      }}
-                      className="font-semibold text-emerald-700 hover:underline"
-                    >
-                      + Hubungkan Aktivitas
-                    </button>
-                  </div>
+                        <p className="font-mono text-xs font-bold text-slate-900 break-all">
+                          {doc.standard_name || doc.recommended_name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 break-all">
+                          Asli: <span className="text-slate-700">{doc.original_name}</span>
+                          {doc.size_label ? ` · ${doc.size_label}` : ''}
+                        </p>
 
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(doc)}
-                      className="text-[11px] font-medium text-slate-600 hover:underline"
-                    >
-                      Klasifikasi / Ubah
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingDocId(doc.id)}
-                      className="text-[11px] font-medium text-rose-600 hover:underline"
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {usedIn.length === 0 ? (
+                            <span className="text-[11px] text-slate-400">
+                              Belum dihubungkan ke aktivitas
+                            </span>
+                          ) : (
+                            <>
+                              <span className="text-[11px] text-slate-600">
+                                {usedIn.length} aktivitas:
+                              </span>
+                              {usedInternal && (
+                                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                  Internal BSI
+                                </span>
+                              )}
+                              {usedSister && (
+                                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                  SISTER
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
+                        <div className="flex items-center gap-2.5">
+                          {doc.drive_url && isValidUrl(doc.drive_url) && (
+                            <a
+                              href={doc.drive_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-semibold text-indigo-600 hover:underline"
+                            >
+                              Buka Drive ↗
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLinkingDoc(doc);
+                              setTargetEntryId(entries[0]?.id || '');
+                              setTargetKind('kinerja');
+                            }}
+                            className="font-semibold text-emerald-700 hover:underline"
+                          >
+                            + Aktivitas
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(doc)}
+                            className="text-[11px] font-medium text-slate-600 hover:underline"
+                          >
+                            Ubah
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingDocId(doc.id)}
+                            className="text-[11px] font-medium text-rose-600 hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

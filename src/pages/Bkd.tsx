@@ -10,7 +10,7 @@ import {
   linkDocumentToEntry,
   loadBkdState,
   saveBkdEntry,
-  seedAuditedDriveDataForPeriod,
+  seedAuditedDriveSemesters,
   seedPresetEntriesForPeriod,
   unlinkDocumentFromEntry,
   updateBkdDocument,
@@ -19,7 +19,7 @@ import {
 } from '../services/bkd';
 import type { BkdSubTab } from '../types/bkd';
 import { useToast } from '../hooks/useToast';
-import { Badge, ErrorState, Loading, SelectInput } from '../components/ui';
+import { Badge, ErrorState, Loading } from '../components/ui';
 import { BkdCompareTab } from '../components/bkd/BkdCompareTab';
 import { BkdDashboardTab } from '../components/bkd/BkdDashboardTab';
 import { BkdDocumentsTab } from '../components/bkd/BkdDocumentsTab';
@@ -72,10 +72,18 @@ export default function BkdPage() {
     load();
   }, []);
 
+  const sortedPeriods = useMemo(() => {
+    if (!state) return [];
+    return [...state.periods].sort((a, b) => {
+      if (b.semester_year !== a.semester_year) return b.semester_year - a.semester_year;
+      return b.name.localeCompare(a.name);
+    });
+  }, [state]);
+
   const activePeriod = useMemo(() => {
-    if (!state) return null;
-    return state.periods.find((p) => p.id === activePeriodId) || state.periods[0] || null;
-  }, [state, activePeriodId]);
+    if (!sortedPeriods.length) return null;
+    return sortedPeriods.find((p) => p.id === activePeriodId) || sortedPeriods[0] || null;
+  }, [sortedPeriods, activePeriodId]);
 
   const periodEntries = useMemo(
     () => (state && activePeriod ? state.entries.filter((e) => e.period_id === activePeriod.id) : []),
@@ -115,24 +123,16 @@ export default function BkdPage() {
   const handleSeedAuditedDrive = async () => {
     setSeeding(true);
     try {
-      const res = await seedAuditedDriveDataForPeriod(activePeriod.id);
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              documents: [...res.documents, ...prev.documents],
-              entries: [...prev.entries, ...res.entries],
-              entryDocuments: [...prev.entryDocuments, ...res.entryDocuments],
-            }
-          : prev
+      const next = await seedAuditedDriveSemesters();
+      setState(next);
+      const newest = [...next.periods].sort((a, b) => {
+        if (b.semester_year !== a.semester_year) return b.semester_year - a.semester_year;
+        return b.name.localeCompare(a.name);
+      })[0];
+      if (newest) setActivePeriodId(newest.id);
+      push(
+        'Data hasil audit Google Drive sudah dipisah per tahun semester (2025/2026 Genap, 2025/2026 Gasal, 2024/2025 Genap).'
       );
-      if (res.documents.length === 0 && res.entries.length === 0) {
-        push('Seluruh data hasil audit Google Drive sudah pernah dimuat pada periode ini.');
-      } else {
-        push(
-          `Berhasil memuat ${res.documents.length} dokumen Drive & ${res.entries.length} aktivitas BKD (Internal BSI & SISTER).`
-        );
-      }
     } finally {
       setSeeding(false);
     }
@@ -142,47 +142,81 @@ export default function BkdPage() {
   const sisterCount = periodEntries.filter((e) => e.version === 'sister').length;
 
   const tabs: Array<{ id: BkdSubTab; label: string; badge?: number }> = [
-    { id: 'dashboard', label: '1. Dashboard BKD' },
-    { id: 'internal_bsi', label: '2. BKD Internal BSI', badge: internalCount },
-    { id: 'sister', label: '3. BKD SISTER', badge: sisterCount },
-    { id: 'compare', label: '4. Perbandingan BKD' },
-    { id: 'documents', label: '5. Dokumen BKD', badge: periodDocs.length },
-    { id: 'settings', label: '6. Pengaturan BKD' },
+    { id: 'dashboard', label: 'Ringkasan' },
+    { id: 'internal_bsi', label: 'Internal BSI', badge: internalCount },
+    { id: 'sister', label: 'SISTER', badge: sisterCount },
+    { id: 'documents', label: 'Dokumen', badge: periodDocs.length },
+    { id: 'compare', label: 'Bandingkan' },
+    { id: 'settings', label: 'Pengaturan' },
   ];
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5">
-      {/* Header Utama Monitoring BKD */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="mx-auto w-full max-w-5xl space-y-4">
+      {/* Header Ringkas */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
               Monitoring BKD
             </h1>
-            <Badge>Internal BSI &amp; SISTER</Badge>
+            <Badge>{activePeriod.name}</Badge>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Kelola dokumen Google Drive, standardisasi nama file, dan pantau kelengkapan BKD Internal BSI vs BKD SISTER secara independen.
+            Terpisah rapi per tahun &amp; semester untuk Internal BSI dan SISTER.
           </p>
         </div>
 
-        {state.periods.length > 1 && (
-          <SelectInput
-            value={activePeriod.id}
-            onChange={(e) => setActivePeriodId(e.target.value)}
-            className="sm:w-52 py-1.5 text-xs font-semibold"
-          >
-            {state.periods.map((p) => (
-              <option key={p.id} value={p.id}>
-                Periode: {p.name}
-              </option>
-            ))}
-          </SelectInput>
-        )}
+        <button
+          type="button"
+          onClick={handleSeedAuditedDrive}
+          disabled={seeding}
+          className="self-start sm:self-auto rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition disabled:opacity-50"
+        >
+          {seeding ? 'Memuat...' : 'Sinkronkan 3 Semester Drive'}
+        </button>
       </div>
 
-      {/* 6 Submenu Navigasi (Sesuai Tahap 7 bkd.md) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 pb-2">
+      {/* Selector Tahun Semester (Selalu Tampil & Terurut Terbaru -> Terlama) */}
+      <div className="rounded-xl border border-slate-200 bg-white p-2 flex items-center gap-1.5 overflow-x-auto">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 shrink-0">
+          Semester:
+        </span>
+        {sortedPeriods.map((p) => {
+          const isCurrent = p.id === activePeriod.id;
+          const docCount = state.documents.filter((d) => d.period_id === p.id).length;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setActivePeriodId(p.id)}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                isCurrent
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <span>{p.name}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                  isCurrent ? 'bg-white/25 text-white' : 'bg-white text-slate-500 border border-slate-200'
+                }`}
+              >
+                {docCount} file
+              </span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setTab('settings')}
+          className="ml-auto shrink-0 rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-slate-400 hover:text-slate-900"
+        >
+          + Semester
+        </button>
+      </div>
+
+      {/* Tab Navigasi Ringkas */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 pb-0">
         {tabs.map((t) => {
           const active = activeTab === t.id;
           return (
@@ -190,17 +224,17 @@ export default function BkdPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold transition ${
                 active
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                  ? 'border-slate-900 text-slate-900'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
               <span>{t.label}</span>
               {t.badge !== undefined && (
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
-                    active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                    active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
                   }`}
                 >
                   {t.badge}

@@ -168,10 +168,10 @@ export function BkdDashboardTab({
         <Card className="p-4 border-indigo-200 bg-indigo-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="text-sm font-bold text-indigo-950">
-              Muat Hasil Audit Google Drive Nyata (2025/2026) ke Monitoring BKD
+              Muat 3 Semester Hasil Audit Google Drive (Terpisah &amp; Terurut)
             </p>
             <p className="text-xs text-indigo-900/80">
-              Mengimpor dokumen nyata hasil audit dari folder <strong>AA / 2025 (2)</strong> &amp; <strong>SISTER / 2024 (2)</strong> beserta riwayat nama lama → baru dan aktivitas Bidang A–D yang sudah tertaut otomatis.
+              Otomatis memisahkan <strong>2025/2026 Genap</strong> (31 file), <strong>2025/2026 Gasal</strong> (15 file), dan <strong>2024/2025 Genap</strong> (1 file) agar mudah dikelola.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
