@@ -22,6 +22,7 @@ interface BkdDashboardTabProps {
   entryDocuments: BkdEntryDocument[];
   onNavigateTab: (tab: BkdSubTab) => void;
   onSeedPresets: () => Promise<void>;
+  onSeedAuditedDrive: () => Promise<void>;
   seeding: boolean;
 }
 
@@ -51,6 +52,7 @@ export function BkdDashboardTab({
   entryDocuments,
   onNavigateTab,
   onSeedPresets,
+  onSeedAuditedDrive,
   seeding,
 }: BkdDashboardTabProps) {
   const { internalOverall, sisterOverall, byVersionAndField } =
@@ -161,25 +163,37 @@ export function BkdDashboardTab({
         </div>
       </Card>
 
-      {/* Banner Template Cepat bila periode masih kosong */}
-      {entries.length === 0 && (
+      {/* Banner Muat Hasil Audit Google Drive / Template Cepat bila periode masih kosong */}
+      {(entries.length === 0 || documents.length === 0) && (
         <Card className="p-4 border-indigo-200 bg-indigo-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="text-sm font-bold text-indigo-950">
-              Mulai Cepat dengan Template Aktivitas Dosen (Internal BSI &amp; SISTER)
+              Muat Hasil Audit Google Drive Nyata (2025/2026) ke Monitoring BKD
             </p>
             <p className="text-xs text-indigo-900/80">
-              Memuat contoh aktivitas Bidang A–D independen hasil konsensus Asesor SISTER &amp; Auditor Internal BSI (memisahkan Bukti Penugasan vs Bukti Kinerja, 100% bisa diubah/dihapus).
+              Mengimpor dokumen nyata hasil audit dari folder <strong>AA / 2025 (2)</strong> &amp; <strong>SISTER / 2024 (2)</strong> beserta riwayat nama lama → baru dan aktivitas Bidang A–D yang sudah tertaut otomatis.
             </p>
           </div>
-          <Button
-            type="button"
-            onClick={onSeedPresets}
-            disabled={seeding}
-            className="text-xs py-2 px-3.5 shrink-0"
-          >
-            {seeding ? 'Memuat...' : '+ Muat Template Awal'}
-          </Button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <Button
+              type="button"
+              onClick={onSeedAuditedDrive}
+              disabled={seeding}
+              className="text-xs py-2 px-3.5"
+            >
+              {seeding ? 'Memuat...' : 'Muat Hasil Audit Drive'}
+            </Button>
+            {entries.length === 0 && (
+              <SecondaryButton
+                type="button"
+                onClick={onSeedPresets}
+                disabled={seeding}
+                className="text-xs py-2 px-3"
+              >
+                Template Kosong
+              </SecondaryButton>
+            )}
+          </div>
         </Card>
       )}
 

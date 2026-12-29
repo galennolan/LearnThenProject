@@ -7,6 +7,7 @@ import {
   parseDriveInventoryCsv,
   splitFileNameAndExt,
 } from '../lib/bkdFileStandardizer';
+import { buildAuditedDriveSeedBundle } from '../lib/bkdDriveAuditSeed';
 import {
   DEFAULT_DRIVE_INTERNAL_URL,
   DEFAULT_DRIVE_SISTER_URL,
@@ -468,6 +469,82 @@ export async function seedPresetEntriesForPeriod(periodId: string): Promise<BkdE
   }
 
   return presets;
+}
+
+export async function seedAuditedDriveDataForPeriod(periodId: string): Promise<{
+  documents: BkdDocument[];
+  entries: BkdEntry[];
+  entryDocuments: BkdEntryDocument[];
+}> {
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth?.user?.id || 'local';
+  const local = readLocalState();
+
+  const bundle = buildAuditedDriveSeedBundle(userId, periodId, makeId);
+
+  const existingDriveIds = new Set(
+    local.documents
+      .filter((d) => d.period_id === periodId && d.drive_file_id)
+      .map((d) => d.drive_file_id as string)
+  );
+  const newDocs = bundle.documents.filter(
+    (d) => !d.drive_file_id || !existingDriveIds.has(d.drive_file_id)
+  );
+
+  const docIdRemap = new Map<string, string>();
+  for (const d of bundle.documents) {
+    const existingMatch = local.documents.find(
+      (ex) => ex.period_id === periodId && ex.drive_file_id && ex.drive_file_id === d.drive_file_id
+    );
+    docIdRemap.set(d.id, existingMatch ? existingMatch.id : d.id);
+  }
+
+  const existingEntryTitles = new Set(
+    local.entries
+      .filter((e) => e.period_id === periodId)
+      .map((e) => `${e.version}:${e.title.toLowerCase()}`)
+  );
+  const newEntries = bundle.entries.filter(
+    (e) => !existingEntryTitles.has(`${e.version}:${e.title.toLowerCase()}`)
+  );
+  const newEntryIds = new Set(newEntries.map((e) => e.id));
+
+  const newLinks = bundle.entryDocuments
+    .filter((ed) => newEntryIds.has(ed.entry_id))
+    .map((ed) => ({
+      ...ed,
+      document_id: docIdRemap.get(ed.document_id) || ed.document_id,
+    }));
+
+  const nextState: BkdStateSnapshot = {
+    periods: local.periods,
+    documents: [...newDocs, ...local.documents],
+    entries: [...local.entries, ...newEntries],
+    entryDocuments: [...local.entryDocuments, ...newLinks],
+  };
+  writeLocalState(nextState);
+
+  try {
+    if (userId !== 'local') {
+      if (newDocs.length > 0) {
+        await supabase.from('bkd_documents').insert(newDocs);
+      }
+      if (newEntries.length > 0) {
+        await supabase.from('bkd_entries').insert(newEntries);
+      }
+      if (newLinks.length > 0) {
+        await supabase.from('bkd_entry_documents').insert(newLinks);
+      }
+    }
+  } catch {
+    /* local cache already updated */
+  }
+
+  return {
+    documents: newDocs,
+    entries: newEntries,
+    entryDocuments: newLinks,
+  };
 }
 
 export async function saveBkdEntry(

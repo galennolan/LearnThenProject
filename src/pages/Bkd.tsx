@@ -10,6 +10,7 @@ import {
   linkDocumentToEntry,
   loadBkdState,
   saveBkdEntry,
+  seedAuditedDriveDataForPeriod,
   seedPresetEntriesForPeriod,
   unlinkDocumentFromEntry,
   updateBkdDocument,
@@ -111,6 +112,32 @@ export default function BkdPage() {
     }
   };
 
+  const handleSeedAuditedDrive = async () => {
+    setSeeding(true);
+    try {
+      const res = await seedAuditedDriveDataForPeriod(activePeriod.id);
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              documents: [...res.documents, ...prev.documents],
+              entries: [...prev.entries, ...res.entries],
+              entryDocuments: [...prev.entryDocuments, ...res.entryDocuments],
+            }
+          : prev
+      );
+      if (res.documents.length === 0 && res.entries.length === 0) {
+        push('Seluruh data hasil audit Google Drive sudah pernah dimuat pada periode ini.');
+      } else {
+        push(
+          `Berhasil memuat ${res.documents.length} dokumen Drive & ${res.entries.length} aktivitas BKD (Internal BSI & SISTER).`
+        );
+      }
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   const internalCount = periodEntries.filter((e) => e.version === 'internal_bsi').length;
   const sisterCount = periodEntries.filter((e) => e.version === 'sister').length;
 
@@ -193,6 +220,7 @@ export default function BkdPage() {
           entryDocuments={periodEntryDocs}
           onNavigateTab={setTab}
           onSeedPresets={handleSeedPresets}
+          onSeedAuditedDrive={handleSeedAuditedDrive}
           seeding={seeding}
         />
       )}
@@ -360,6 +388,7 @@ export default function BkdPage() {
             push(`Periode baru "${created.name}" dibuat.`);
           }}
           onSeedPresets={handleSeedPresets}
+          onSeedAuditedDrive={handleSeedAuditedDrive}
           onExportBackup={() => {
             const json = exportBkdBackupJson();
             const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });

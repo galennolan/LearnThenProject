@@ -12,6 +12,7 @@ interface BkdSettingsTabProps {
   ) => Promise<void>;
   onCreatePeriod: (input: { name: string; semester_year: number }) => Promise<void>;
   onSeedPresets: () => Promise<void>;
+  onSeedAuditedDrive: () => Promise<void>;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
 }
@@ -23,6 +24,7 @@ export function BkdSettingsTab({
   onUpdatePeriod,
   onCreatePeriod,
   onSeedPresets,
+  onSeedAuditedDrive,
   onExportBackup,
   onImportBackup,
 }: BkdSettingsTabProps) {
@@ -191,12 +193,19 @@ export function BkdSettingsTab({
         />
 
         <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            type="button"
+            onClick={onSeedAuditedDrive}
+            className="py-2 px-3.5 text-xs"
+          >
+            Muat Hasil Audit Google Drive
+          </Button>
           <SecondaryButton
             type="button"
             onClick={onSeedPresets}
             className="py-2 px-3.5 text-xs"
           >
-            + Tambahkan Template Aktivitas Dosen (A–D)
+            + Template Aktivitas Dosen (A–D)
           </SecondaryButton>
           <SecondaryButton
             type="button"
