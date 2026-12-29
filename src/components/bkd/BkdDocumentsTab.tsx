@@ -96,6 +96,7 @@ export function BkdDocumentsTab({
   const [folderFilter, setFolderFilter] = useState<BkdDocSourceFolder | 'ALL'>('ALL');
   const [fieldFilter, setFieldFilter] = useState<BkdField | 'ALL' | 'UNCLASSIFIED'>('ALL');
   const [auditFilter, setAuditFilter] = useState<BkdDocAuditStatus | 'ALL'>('ALL');
+  const [quickFilter, setQuickFilter] = useState<'needs_action' | 'all'>('needs_action');
 
   // Drawer Skrip Ekstraktor Google Drive & Modal Impor
   const [showExtractor, setShowExtractor] = useState(false);
@@ -150,6 +151,11 @@ export function BkdDocumentsTab({
           return false;
         }
         if (auditFilter !== 'ALL' && d.audit_status !== auditFilter) return false;
+        if (quickFilter === 'needs_action') {
+          const used = (usageByDoc.get(d.id) ?? []).length > 0;
+          const needs = !d.field || d.audit_status !== 'identified' || d.verification_status !== 'verified' || !used;
+          if (!needs) return false;
+        }
         if (q) {
           const hay = `${d.original_name} ${d.recommended_name} ${d.standard_name || ''} ${
             d.subcategory || ''
@@ -166,7 +172,7 @@ export function BkdDocumentsTab({
           b.standard_name || b.recommended_name
         );
       });
-  }, [documents, folderFilter, fieldFilter, auditFilter, search]);
+  }, [documents, folderFilter, fieldFilter, auditFilter, search, quickFilter, usageByDoc]);
 
   const groupedByField = useMemo(() => {
     const groups: Array<{ key: string; label: string; docs: BkdDocument[] }> = [];
@@ -383,9 +389,20 @@ export function BkdDocumentsTab({
       </Card>
 
       {/* Filter Bar */}
-      <Card className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+      <Card className="p-3 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-600">Tampilkan:</span>
+          <button type="button" onClick={() => setQuickFilter('needs_action')} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${quickFilter === 'needs_action' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+            Perlu Tindakan
+          </button>
+          <button type="button" onClick={() => setQuickFilter('all')} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${quickFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+            Semua Dokumen
+          </button>
+          <span className="ml-auto text-xs text-slate-500">{filtered.length} dokumen</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
         <TextInput
-          placeholder="Cari nama asli, nama standar, catatan..."
+          placeholder="Cari nama dokumen..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="py-1.5 text-xs"
@@ -425,6 +442,7 @@ export function BkdDocumentsTab({
             </option>
           ))}
         </SelectInput>
+        </div>
       </Card>
 
       {/* Konten Utama */}
