@@ -1,4 +1,4 @@
-import type { BkdField } from '../types/bkd';
+﻿import type { BkdField } from '../types/bkd';
 
 export interface ParsedMysimlizRow {
   periodName: string; // e.g. "2025/2026 Genap"
@@ -62,21 +62,73 @@ function normalizeMysimlizPeriod(raw: string): {
   };
 }
 
-function mapJenisToFieldAndSub(jenis: string): { field: BkdField; subcategory: string } {
+function normalizeFieldToken(raw: string): BkdField | null {
+  const t = raw.trim().toUpperCase();
+  if (t === 'A' || t === 'BIDANG A') return 'A';
+  if (t === 'B' || t === 'BIDANG B') return 'B';
+  if (t === 'C' || t === 'BIDANG C') return 'C';
+  if (t === 'D' || t === 'BIDANG D') return 'D';
+  return null;
+}
+
+function mapJenisToFieldAndSub(jenis: string, forcedField?: BkdField | null): { field: BkdField; subcategory: string } {
   const low = jenis.toLowerCase();
-  if (low.includes('pengajaran') || low.includes('mengajar') || low.includes('bimbingan')) {
+
+  if (forcedField) {
+    if (forcedField === 'A') {
+      if (low.includes('bimbingan') && low.includes('ta')) return { field: 'A', subcategory: 'BIMBINGAN-TA' };
+      if (low.includes('bimbingan')) return { field: 'A', subcategory: 'BIMBINGAN-AKADEMIK' };
+      if (low.includes('pengujian') || low.includes('penguji')) return { field: 'A', subcategory: 'PENGUJIAN-TA' };
+      if (low.includes('bahan ajar')) return { field: 'A', subcategory: 'BAHAN-AJAR' };
+      return { field: 'A', subcategory: 'PENGAJARAN' };
+    }
+    if (forcedField === 'B') {
+      if (low.includes('hki')) return { field: 'B', subcategory: 'HKI' };
+      if (low.includes('prosiding')) return { field: 'B', subcategory: 'PUBLIKASI-PROSIDING' };
+      if (low.includes('buku')) return { field: 'B', subcategory: 'BUKU-ILMIAH' };
+      if (low.includes('jurnal') || low.includes('artikel')) return { field: 'B', subcategory: 'PUBLIKASI-JURNAL' };
+      return { field: 'B', subcategory: 'PENELITIAN' };
+    }
+    if (forcedField === 'C') {
+      if (low.includes('pelatihan')) return { field: 'C', subcategory: 'PELATIHAN-MASYARAKAT' };
+      if (low.includes('pendampingan')) return { field: 'C', subcategory: 'PENDAMPINGAN' };
+      if (low.includes('penyuluhan')) return { field: 'C', subcategory: 'PENYULUHAN' };
+      if (low.includes('publikasi')) return { field: 'C', subcategory: 'PUBLIKASI-PENGABDIAN' };
+      return { field: 'C', subcategory: 'KEGIATAN-PENGABDIAN' };
+    }
+    if (low.includes('panitia')) return { field: 'D', subcategory: 'KEPANITIAAN' };
+    if (low.includes('penghargaan')) return { field: 'D', subcategory: 'PENGHARGAAN' };
+    if (low.includes('profesi') || low.includes('asosiasi')) return { field: 'D', subcategory: 'ORGANISASI-PROFESI' };
+    if (low.includes('seminar') || low.includes('webinar') || low.includes('workshop') || low.includes('sosialisasi') || low.includes('pelatihan') || low.includes('kepesertaan') || low.includes('pengembangan diri')) {
+      return { field: 'D', subcategory: 'SEMINAR-ILMIAH' };
+    }
+    return { field: 'D', subcategory: 'PENUNJANG-LAINNYA' };
+  }
+
+  if (low.includes('pengajaran') || low.includes('mengajar') || low.includes('penasehat akademik')) {
+    if (low.includes('bimbingan') && low.includes('ta')) return { field: 'A', subcategory: 'BIMBINGAN-TA' };
     return { field: 'A', subcategory: 'PENGAJARAN' };
   }
-  if (low.includes('penelitian') || low.includes('jurnal') || low.includes('prosiding') || low.includes('hki') || low.includes('buku')) {
-    return { field: 'B', subcategory: low.includes('hki') ? 'HKI' : 'PUBLIKASI-JURNAL' };
+  if (low.includes('bimbingan')) {
+    if (low.includes('ta')) return { field: 'A', subcategory: 'BIMBINGAN-TA' };
+    return { field: 'A', subcategory: 'BIMBINGAN-AKADEMIK' };
   }
-  if (low.includes('pengabdian') || low.includes('abdimas')) {
+  // PkM/pengabdian sebelum jurnal agar "Jurnal PkM" masuk C
+  if (low.includes('pengabdian') || low.includes('abdimas') || low.includes('pkm')) {
     return { field: 'C', subcategory: 'KEGIATAN-PENGABDIAN' };
   }
-  if (low.includes('panitia')) return { field: 'D', subcategory: 'KEPANITIAAN' };
+  if (low.includes('penelitian') || low.includes('jurnal') || low.includes('prosiding') || low.includes('hki') || low.includes('buku') || low.includes('artikel')) {
+    if (low.includes('hki')) return { field: 'B', subcategory: 'HKI' };
+    if (low.includes('prosiding')) return { field: 'B', subcategory: 'PUBLIKASI-PROSIDING' };
+    return { field: 'B', subcategory: 'PUBLIKASI-JURNAL' };
+  }
+  if (low.includes('panitia') || low.includes('pengelola jurnal') || low.includes('editor')) return { field: 'D', subcategory: 'KEPANITIAAN' };
   if (low.includes('penghargaan')) return { field: 'D', subcategory: 'PENGHARGAAN' };
-  if (low.includes('profesi')) return { field: 'D', subcategory: 'ORGANISASI-PROFESI' };
-  return { field: 'D', subcategory: 'SEMINAR-ILMIAH' };
+  if (low.includes('profesi') || low.includes('asosiasi')) return { field: 'D', subcategory: 'ORGANISASI-PROFESI' };
+  if (low.includes('seminar') || low.includes('webinar') || low.includes('workshop') || low.includes('sosialisasi') || low.includes('kepesertaan') || low.includes('pengembangan diri')) {
+    return { field: 'D', subcategory: 'SEMINAR-ILMIAH' };
+  }
+  return { field: 'D', subcategory: 'PENUNJANG-LAINNYA' };
 }
 
 function parseDeskripsi(raw: string): {
@@ -94,7 +146,7 @@ function parseDeskripsi(raw: string): {
 
   const cleanNum = numMatch?.[1]?.trim() || '';
   return {
-    title: titlePart.replace(/â€œ|â€/g, '"').trim(),
+    title: titlePart.replace(/\uFFFD|â€œ|â€\u009d/g, '"').trim(),
     organizer: orgMatch?.[1]?.trim().replace(/,$/, '') || null,
     location: locMatch?.[1]?.trim() || null,
     refNumber: cleanNum && cleanNum !== '-' ? cleanNum : null,
@@ -104,13 +156,14 @@ function parseDeskripsi(raw: string): {
 /**
  * Mem-parse CSV ekspor dari https://saysv2.bsi.ac.id/mysimlizriwayat/x
  * Kolom standar: "#", "periode", "Prodi", "Jenis", "Deskripsi", "File"
+ * Kolom opsional: "Bidang" (A/B/C/D) untuk memaksa klasifikasi bidang.
  */
 export function parseMysimlizCsv(rawText: string): ParsedMysimlizRow[] {
   const lines = rawText
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
 
   if (lines.length < 2) return [];
 
@@ -119,6 +172,7 @@ export function parseMysimlizCsv(rawText: string): ParsedMysimlizRow[] {
   const idxProdi = headers.findIndex((h) => h.includes('prodi'));
   const idxJenis = headers.findIndex((h) => h.includes('jenis'));
   const idxDesc = headers.findIndex((h) => h.includes('deskripsi') || h.includes('judul'));
+  const idxBidang = headers.findIndex((h) => h === 'bidang' || h.includes('bidang'));
 
   if (idxPeriod < 0 || idxDesc < 0) return [];
 
@@ -134,7 +188,8 @@ export function parseMysimlizCsv(rawText: string): ParsedMysimlizRow[] {
     const rawDesc = cells[idxDesc] || '';
     if (!rawDesc.trim()) continue;
 
-    const { field, subcategory } = mapJenisToFieldAndSub(jenis);
+    const forcedField = idxBidang >= 0 ? normalizeFieldToken(cells[idxBidang] || '') : null;
+    const { field, subcategory } = mapJenisToFieldAndSub(jenis, forcedField);
     const { title, organizer, location, refNumber } = parseDeskripsi(rawDesc);
 
     const metaParts = [
@@ -154,7 +209,7 @@ export function parseMysimlizCsv(rawText: string): ParsedMysimlizRow[] {
       refNumber,
       organizer,
       location,
-      description: metaParts.join(' · '),
+      description: metaParts.join(' | '),
     });
   }
 

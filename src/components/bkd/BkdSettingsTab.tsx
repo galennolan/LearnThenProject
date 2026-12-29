@@ -251,7 +251,7 @@ export function BkdSettingsTab({
         {showMysimliz && (
           <div className="mt-3 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
             <p className="text-[11px] font-semibold text-emerald-900">
-              Tempel CSV dari https://saysv2.bsi.ac.id/mysimlizriwayat/x (otomatis dipisah per tahun &amp; semester):
+              Tempel/pilih CSV MySIMLIZ (SAyS) atau CSV Bidang A-D (kolom: periode, Jenis, Deskripsi, opsional Bidang). Data otomatis dipisah per tahun &amp; semester.
             </p>
             <textarea
               rows={5}
