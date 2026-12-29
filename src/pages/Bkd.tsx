@@ -7,6 +7,7 @@ import {
   exportBkdBackupJson,
   importBkdBackupJson,
   importBkdDocumentsBatch,
+  importMysimlizHistoryCsv,
   linkDocumentToEntry,
   loadBkdState,
   saveBkdEntry,
@@ -423,6 +424,17 @@ export default function BkdPage() {
           }}
           onSeedPresets={handleSeedPresets}
           onSeedAuditedDrive={handleSeedAuditedDrive}
+          onImportMysimlizCsv={async (csvText) => {
+            try {
+              const res = await importMysimlizHistoryCsv(csvText);
+              setState(res.state);
+              push(
+                `Impor MySIMLIZ selesai: ${res.addedEntries} aktivitas baru ditambahkan (${res.addedPeriods} semester baru).`
+              );
+            } catch (e) {
+              push(e instanceof Error ? e.message : 'Gagal impor CSV MySIMLIZ.', 'error');
+            }
+          }}
           onExportBackup={() => {
             const json = exportBkdBackupJson();
             const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });

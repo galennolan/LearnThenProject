@@ -13,6 +13,7 @@ interface BkdSettingsTabProps {
   onCreatePeriod: (input: { name: string; semester_year: number }) => Promise<void>;
   onSeedPresets: () => Promise<void>;
   onSeedAuditedDrive: () => Promise<void>;
+  onImportMysimlizCsv: (csvText: string) => Promise<void>;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
 }
@@ -25,11 +26,15 @@ export function BkdSettingsTab({
   onCreatePeriod,
   onSeedPresets,
   onSeedAuditedDrive,
+  onImportMysimlizCsv,
   onExportBackup,
   onImportBackup,
 }: BkdSettingsTabProps) {
   const { push } = useToast();
   const backupFileRef = useRef<HTMLInputElement>(null);
+  const mysimlizFileRef = useRef<HTMLInputElement>(null);
+  const [mysimlizText, setMysimlizText] = useState('');
+  const [showMysimliz, setShowMysimliz] = useState(false);
 
   const [name, setName] = useState(period.name);
   const [year, setYear] = useState(String(period.semester_year));
@@ -191,6 +196,19 @@ export function BkdSettingsTab({
             onImportBackup(text);
           }}
         />
+        <input
+          ref={mysimlizFileRef}
+          type="file"
+          accept=".csv,text/csv,.txt"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            const text = await f.text();
+            await onImportMysimlizCsv(text);
+          }}
+        />
 
         <div className="flex flex-wrap gap-2 pt-1">
           <Button
@@ -200,6 +218,13 @@ export function BkdSettingsTab({
           >
             Muat Hasil Audit Google Drive
           </Button>
+          <SecondaryButton
+            type="button"
+            onClick={() => setShowMysimliz((v) => !v)}
+            className="py-2 px-3.5 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+          >
+            {showMysimliz ? 'Tutup Impor MySIMLIZ' : 'Impor CSV MySIMLIZ (SAyS)'}
+          </SecondaryButton>
           <SecondaryButton
             type="button"
             onClick={onSeedPresets}
@@ -222,6 +247,42 @@ export function BkdSettingsTab({
             Impor Backup JSON
           </SecondaryButton>
         </div>
+
+        {showMysimliz && (
+          <div className="mt-3 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+            <p className="text-[11px] font-semibold text-emerald-900">
+              Tempel CSV dari https://saysv2.bsi.ac.id/mysimlizriwayat/x (otomatis dipisah per tahun &amp; semester):
+            </p>
+            <textarea
+              rows={5}
+              value={mysimlizText}
+              onChange={(e) => setMysimlizText(e.target.value)}
+              placeholder={`"#","periode","Prodi","Jenis","Deskripsi","File"\n"1","2025-2026 Genap",...`}
+              className="w-full rounded-lg border border-slate-300 bg-white p-2 text-[11px] font-mono"
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={!mysimlizText.trim()}
+                onClick={async () => {
+                  await onImportMysimlizCsv(mysimlizText);
+                  setMysimlizText('');
+                  setShowMysimliz(false);
+                }}
+                className="py-1.5 px-3 text-xs"
+              >
+                Impor &amp; Pisah per Semester
+              </Button>
+              <SecondaryButton
+                type="button"
+                onClick={() => mysimlizFileRef.current?.click()}
+                className="py-1.5 px-3 text-xs"
+              >
+                Pilih File CSV
+              </SecondaryButton>
+            </div>
+          </div>
+        )}
       </Card>
     </div>
   );

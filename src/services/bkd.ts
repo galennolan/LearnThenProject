@@ -11,6 +11,7 @@ import {
   AUDITED_SEMESTERS,
   buildAllAuditedSemestersBundle,
 } from '../lib/bkdDriveAuditSeed';
+import { parseMysimlizCsv } from '../lib/bkdMysimlizParser';
 import {
   DEFAULT_DRIVE_INTERNAL_URL,
   DEFAULT_DRIVE_SISTER_URL,
@@ -1051,4 +1052,120 @@ export function importBkdBackupJson(rawJson: string): BkdStateSnapshot {
   };
   writeLocalState(next);
   return next;
+}
+
+/**
+ * Mengimpor CSV riwayat dari https://saysv2.bsi.ac.id/mysimlizriwayat/x
+ * ke dalam BKD Internal BSI, otomatis memisahkan per tahun/semester.
+ */
+export async function importMysimlizHistoryCsv(csvText: string): Promise<{
+  state: BkdStateSnapshot;
+  addedEntries: number;
+  addedPeriods: number;
+}> {
+  const rows = parseMysimlizCsv(csvText);
+  if (rows.length === 0) {
+    throw new Error('Format CSV MySIMLIZ tidak terbaca. Pastikan memiliki kolom periode & Deskripsi.');
+  }
+
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth?.user?.id || 'local';
+  const now = new Date().toISOString();
+  const local = readLocalState();
+
+  const periodByName = new Map<string, BkdPeriod>();
+  for (const p of local.periods) {
+    periodByName.set(p.name.trim().toLowerCase(), p);
+  }
+
+  const newPeriods: BkdPeriod[] = [];
+  const newEntries: BkdEntry[] = [];
+  const existingKeys = new Set(
+    local.entries.map((e) => `${e.period_id}:${e.version}:${e.title.trim().toLowerCase()}`)
+  );
+
+  for (const r of rows) {
+    let period = periodByName.get(r.periodName.trim().toLowerCase());
+    if (!period) {
+      period = {
+        id: makeId('period'),
+        user_id: userId,
+        name: r.periodName,
+        semester_year: r.semesterYear,
+        drive_internal_url: DEFAULT_DRIVE_INTERNAL_URL,
+        drive_sister_url: DEFAULT_DRIVE_SISTER_URL,
+        is_active: false,
+        notes: 'Dibuat otomatis dari impor SAyS MySIMLIZ.',
+        created_at: now,
+        updated_at: now,
+      };
+      periodByName.set(r.periodName.trim().toLowerCase(), period);
+      newPeriods.push(period);
+    }
+
+    const key = `${period.id}:internal_bsi:${r.title.trim().toLowerCase()}`;
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+
+    newEntries.push({
+      id: makeId('entry'),
+      user_id: userId,
+      period_id: period.id,
+      version: 'internal_bsi',
+      field: r.field,
+      subcategory: r.subcategory,
+      title: r.title,
+      description: r.description,
+      class_or_ref_code: r.refNumber || `${r.jenis} · MySIMLIZ`,
+      public_url: null,
+      equivalence_key: null,
+      status: 'complete',
+      requirements: [
+        {
+          id: makeId('req'),
+          label: 'ST (Surat Tugas)',
+          kind: 'penugasan',
+          required: true,
+          status: 'met',
+        },
+        {
+          id: makeId('req'),
+          label: 'Sertifikat / Bukti Kegiatan',
+          kind: 'kinerja',
+          required: true,
+          status: 'met',
+        },
+      ],
+      notes: 'Diimpor dari SAyS MySIMLIZ.',
+      verification_logs: [],
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  const nextState: BkdStateSnapshot = {
+    periods: [...newPeriods, ...local.periods].sort((a, b) => {
+      if (b.semester_year !== a.semester_year) return b.semester_year - a.semester_year;
+      return b.name.localeCompare(a.name);
+    }),
+    entries: [...local.entries, ...newEntries],
+    documents: local.documents,
+    entryDocuments: local.entryDocuments,
+  };
+  writeLocalState(nextState);
+
+  try {
+    if (userId !== 'local') {
+      if (newPeriods.length > 0) await supabase.from('bkd_periods').insert(newPeriods);
+      if (newEntries.length > 0) await supabase.from('bkd_entries').insert(newEntries);
+    }
+  } catch {
+    /* local cache updated */
+  }
+
+  return {
+    state: nextState,
+    addedEntries: newEntries.length,
+    addedPeriods: newPeriods.length,
+  };
 }
