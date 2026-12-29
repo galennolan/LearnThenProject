@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+﻿import { useMemo, useRef, useState } from 'react';
 import {
   buildApprovedRenameAppsScript,
   buildDriveExtractorAppsScript,
   buildStandardBkdFileName,
   exportRenameRecommendationsCsv,
+  extractDriveId,
 } from '../../lib/bkdFileStandardizer';
 import { readTextFileWithEncoding } from '../../lib/linkClicksCsvParser';
 import { isValidUrl } from '../../lib/time';
@@ -64,6 +65,19 @@ interface BkdDocumentsTabProps {
   onLinkDocToEntry: (entryId: string, docId: string, kind: BkdEvidenceKind) => Promise<void>;
 }
 
+function getDrivePreviewUrl(doc: BkdDocument): string | null {
+  const id = doc.drive_file_id || extractDriveId(doc.drive_url);
+  if (!id) return null;
+  return `https://drive.google.com/file/d/${id}/preview`;
+}
+
+function getDriveOpenUrl(doc: BkdDocument): string | null {
+  if (doc.drive_url && isValidUrl(doc.drive_url)) return doc.drive_url;
+  const id = doc.drive_file_id || extractDriveId(doc.drive_url);
+  if (!id) return null;
+  return `https://drive.google.com/file/d/${id}/view`;
+}
+
 export function BkdDocumentsTab({
   period,
   documents,
@@ -108,6 +122,9 @@ export function BkdDocumentsTab({
 
   // Konfirmasi Hapus
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+
+  // Preview dokumen
+  const [previewDoc, setPreviewDoc] = useState<BkdDocument | null>(null);
 
   const usageByDoc = useMemo(() => {
     const entryMap = new Map(entries.map((e) => [e.id, e]));
@@ -235,7 +252,7 @@ export function BkdDocumentsTab({
               Pusat Dokumen BKD &amp; Standardisasi Nama Google Drive
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Format baku: <code className="font-semibold text-slate-700">TAHUN_KATEGORI_SUBKATEGORI_NAMA-AKTIVITAS_TANGGAL.ext</code>. Perubahan nama wajib disetujui dosen sebelum diterapkan.
+              Kelola dokumen BKD lebih nyaman: cari, filter, preview PDF/DOCX dari Google Drive, lalu hubungkan ke aktivitas.
             </p>
           </div>
 
@@ -289,9 +306,9 @@ export function BkdDocumentsTab({
                   rel="noreferrer"
                   className="font-semibold text-indigo-700 underline"
                 >
-                  script.google.com ↗
+                  script.google.com â†—
                 </a>{' '}
-                → Proyek Baru → Tempel &amp; klik <strong>Run</strong>.
+                â†’ Proyek Baru â†’ Tempel &amp; klik <strong>Run</strong>.
               </li>
               <li>
                 Skrip membaca metadata seluruh file di folder <strong>Internal BSI</strong> &amp; <strong>SISTER</strong> tanpa mengubah file asli sama sekali, lalu menghasilkan file <code>inventarisasi_bkd_outputlab.csv</code> di Drive Anda.
@@ -448,7 +465,7 @@ export function BkdDocumentsTab({
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3 font-semibold">Folder</th>
-                  <th className="py-2.5 px-3 font-semibold">Nama Asli → Nama Standar Rekomendasi</th>
+                  <th className="py-2.5 px-3 font-semibold">Nama Asli â†’ Nama Standar Rekomendasi</th>
                   <th className="py-2.5 px-3 font-semibold">Kategori</th>
                   <th className="py-2.5 px-3 font-semibold">Status Audit</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Persetujuan</th>
@@ -471,7 +488,7 @@ export function BkdDocumentsTab({
                     <td className="py-2.5 px-3 max-w-md space-y-0.5">
                       <p className="text-slate-500 break-all">Asli: {doc.original_name}</p>
                       <p className="font-mono text-[11px] font-bold text-slate-900 break-all">
-                        → {doc.standard_name || doc.recommended_name}
+                        â†’ {doc.standard_name || doc.recommended_name}
                       </p>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
@@ -527,7 +544,7 @@ export function BkdDocumentsTab({
                         </>
                       ) : (
                         <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                          ✓ Diterapkan
+                          âœ“ Diterapkan
                         </span>
                       )}
                     </td>
@@ -583,12 +600,12 @@ export function BkdDocumentsTab({
                           </span>
                         </div>
 
-                        <p className="font-mono text-xs font-bold text-slate-900 break-all">
+                        <p className="text-sm font-semibold text-slate-900 leading-snug break-words">
                           {doc.standard_name || doc.recommended_name}
                         </p>
-                        <p className="text-[11px] text-slate-500 break-all">
+                        <p className="text-xs text-slate-500 break-words">
                           Asli: <span className="text-slate-700">{doc.original_name}</span>
-                          {doc.size_label ? ` · ${doc.size_label}` : ''}
+                          {doc.size_label ? ` Â· ${doc.size_label}` : ''}
                         </p>
 
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -617,7 +634,15 @@ export function BkdDocumentsTab({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
-                        <div className="flex items-center gap-2.5">
+                                                <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(doc)}
+                            disabled={!getDrivePreviewUrl(doc) && !getDriveOpenUrl(doc)}
+                            className="rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Preview
+                          </button>
                           {doc.drive_url && isValidUrl(doc.drive_url) && (
                             <a
                               href={doc.drive_url}
@@ -625,7 +650,7 @@ export function BkdDocumentsTab({
                               rel="noreferrer"
                               className="font-semibold text-indigo-600 hover:underline"
                             >
-                              Buka Drive ↗
+                              Buka Drive
                             </a>
                           )}
                           <button
@@ -680,7 +705,7 @@ export function BkdDocumentsTab({
                 onClick={() => setShowImportModal(false)}
                 className="h-7 w-7 rounded-lg text-slate-400 hover:bg-slate-100"
               >
-                ×
+                Ã—
               </button>
             </div>
 
@@ -689,8 +714,8 @@ export function BkdDocumentsTab({
                 value={importFolder}
                 onChange={(e) => setImportFolder(e.target.value as BkdDocSourceFolder)}
               >
-                <option value="internal_bsi">Folder A · BKD Internal BSI</option>
-                <option value="sister">Folder B · BKD SISTER</option>
+                <option value="internal_bsi">Folder A Â· BKD Internal BSI</option>
+                <option value="sister">Folder B Â· BKD SISTER</option>
                 <option value="shared">Dokumen Bersama</option>
               </SelectInput>
             </Field>
@@ -713,7 +738,7 @@ export function BkdDocumentsTab({
                 onClick={() => csvFileRef.current?.click()}
                 className="font-semibold text-indigo-600 hover:underline"
               >
-                Atau pilih file .CSV dari komputer →
+                Atau pilih file .CSV dari komputer â†’
               </button>
             </div>
 
@@ -760,7 +785,7 @@ export function BkdDocumentsTab({
                 onClick={() => setEditingDoc(null)}
                 className="h-7 w-7 rounded-lg text-slate-400 hover:bg-slate-100"
               >
-                ×
+                Ã—
               </button>
             </div>
 
@@ -826,7 +851,7 @@ export function BkdDocumentsTab({
                   onChange={(e) => setEditDate(e.target.value)}
                 />
               </Field>
-              <Field label="Masa Berlaku s/d (Lintas Semester · Opsional)">
+              <Field label="Masa Berlaku s/d (Lintas Semester Â· Opsional)">
                 <TextInput
                   type="date"
                   value={editValidUntil}
@@ -919,7 +944,7 @@ export function BkdDocumentsTab({
                   >
                     {entries.map((e) => (
                       <option key={e.id} value={e.id}>
-                        [{e.version === 'internal_bsi' ? 'Internal BSI' : 'SISTER'} · {e.field}] {e.title}
+                        [{e.version === 'internal_bsi' ? 'Internal BSI' : 'SISTER'} Â· {e.field}] {e.title}
                       </option>
                     ))}
                   </SelectInput>
@@ -963,6 +988,63 @@ export function BkdDocumentsTab({
         </div>
       )}
 
+      {previewDoc && (() => {
+        const previewUrl = getDrivePreviewUrl(previewDoc);
+        const openUrl = getDriveOpenUrl(previewDoc);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-5">
+            <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Preview Dokumen BKD</p>
+                  <h3 className="mt-1 text-sm font-bold text-slate-900 break-words">{previewDoc.standard_name || previewDoc.recommended_name}</h3>
+                  <p className="mt-1 text-xs text-slate-500 break-words">Nama asli: {previewDoc.original_name}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${previewDoc.source_folder === 'sister' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>
+                      {previewDoc.source_folder === 'sister' ? 'SISTER' : 'Internal BSI'}
+                    </span>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{previewDoc.file_format || 'FILE'}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${BKD_DOC_AUDIT_CLS[previewDoc.audit_status]}`}>
+                      {BKD_DOC_AUDIT_LABELS[previewDoc.audit_status]}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {openUrl && (
+                    <a href={openUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                      Buka di Drive
+                    </a>
+                  )}
+                  <button type="button" onClick={() => setPreviewDoc(null)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700">
+                    Tutup
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 bg-slate-100 p-2 sm:p-3">
+                {previewUrl ? (
+                  <iframe
+                    title={`Preview ${previewDoc.original_name}`}
+                    src={previewUrl}
+                    className="h-full w-full rounded-xl border border-slate-200 bg-white"
+                    allow="autoplay"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-800">Preview tidak tersedia</p>
+                      <p className="mt-1 text-xs text-slate-500">File ini belum punya URL/ID Google Drive yang valid. Tambahkan link Drive dulu agar bisa dipreview.</p>
+                      {openUrl && (
+                        <a href={openUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Buka Link</a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {deletingDocId && (
         <ConfirmDialog
           title="Hapus catatan inventarisasi dokumen?"
@@ -977,3 +1059,8 @@ export function BkdDocumentsTab({
     </div>
   );
 }
+
+
+
+
+
