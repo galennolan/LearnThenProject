@@ -1,11 +1,20 @@
 export type ScriptStatus = 'draft' | 'ready_shoot' | 'shot' | 'published';
+export type ActiveScriptStatus = 'ready_shoot' | 'published';
 
 export const SCRIPT_STATUS_LABELS: Record<ScriptStatus, string> = {
-  draft: 'Draf',
+  draft: 'Siap Shooting',
   ready_shoot: 'Siap Shooting',
-  shot: 'Sudah Shooting',
-  published: 'Sudah Tayang',
+  shot: 'Siap Shooting',
+  published: 'Sudah Publish',
 };
+
+export const ACTIVE_SCRIPT_STATUS_OPTIONS: Array<{
+  value: ActiveScriptStatus;
+  label: string;
+}> = [
+  { value: 'ready_shoot', label: 'Siap Shooting' },
+  { value: 'published', label: 'Sudah Publish' },
+];
 
 export interface ContentScript {
   id: string;

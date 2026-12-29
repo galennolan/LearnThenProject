@@ -12,7 +12,11 @@ import {
   updateContentScript,
 } from '../services/scripts';
 import type { IgPostItem } from '../types/lapIg';
-import type { ContentScript, ContentScriptInput, ScriptStatus } from '../types/scripts';
+import type {
+  ActiveScriptStatus,
+  ContentScript,
+  ContentScriptInput,
+} from '../types/scripts';
 import { SCRIPT_STATUS_LABELS } from '../types/scripts';
 import { useToast } from '../hooks/useToast';
 import {
@@ -29,12 +33,24 @@ import {
 import { IgThumbnail } from '../components/lap-ig/IgThumbnail';
 import { ScriptModal } from '../components/scripts/ScriptModal';
 
-const STATUS_BADGE_CLS: Record<ScriptStatus, string> = {
-  draft: 'bg-slate-100 text-slate-700 border-slate-200',
+const STATUS_BADGE_CLS: Record<ActiveScriptStatus, string> = {
   ready_shoot: 'bg-amber-50 text-amber-800 border-amber-200',
-  shot: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   published: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
+
+function resolveScriptBucket(
+  script: ContentScript,
+  igPost: IgPostItem | null
+): ActiveScriptStatus {
+  if (
+    script.status === 'published' ||
+    Boolean(igPost) ||
+    Boolean(script.ig_permalink?.trim())
+  ) {
+    return 'published';
+  }
+  return 'ready_shoot';
+}
 
 function formatShootDate(dateStr: string | null): string {
   if (!dateStr) return 'Belum dijadwalkan';
@@ -57,7 +73,7 @@ export default function NaskahPage() {
   const [error, setError] = useState('');
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ScriptStatus | 'ALL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<ActiveScriptStatus>('ready_shoot');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   // Modals
@@ -80,6 +96,12 @@ export default function NaskahPage() {
       ]);
       setScripts(scriptData);
       setIgPosts(igData);
+      const hasReady = scriptData.some(
+        (s) => resolveScriptBucket(s, findMatchingIgPost(s, igData)) === 'ready_shoot'
+      );
+      if (!hasReady && scriptData.length > 0) {
+        setStatusFilter('published');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat naskah.');
     } finally {
@@ -100,16 +122,21 @@ export default function NaskahPage() {
   }, [searchParams, setSearchParams]);
 
   const enrichedScripts = useMemo(() => {
-    return scripts.map((s) => ({
-      script: s,
-      igPost: findMatchingIgPost(s, igPosts),
-    }));
+    return scripts.map((s) => {
+      const igPost = findMatchingIgPost(s, igPosts);
+      const bucket = resolveScriptBucket(s, igPost);
+      return {
+        script: s,
+        igPost,
+        bucket,
+      };
+    });
   }, [scripts, igPosts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return enrichedScripts.filter(({ script }) => {
-      if (statusFilter !== 'ALL' && script.status !== statusFilter) return false;
+    return enrichedScripts.filter(({ script, bucket }) => {
+      if (bucket !== statusFilter) return false;
       if (q) {
         const hay = `${script.title} ${script.hook || ''} ${script.script_body} ${
           script.visual_reference || ''
@@ -121,25 +148,23 @@ export default function NaskahPage() {
   }, [enrichedScripts, search, statusFilter]);
 
   const kpi = useMemo(() => {
-    const total = scripts.length;
-    const draft = scripts.filter((s) => s.status === 'draft').length;
-    const readyToShoot = scripts.filter((s) => s.status === 'ready_shoot').length;
-    const shot = scripts.filter((s) => s.status === 'shot').length;
-    const published = scripts.filter((s) => s.status === 'published').length;
+    const total = enrichedScripts.length;
+    const readyToShoot = enrichedScripts.filter((item) => item.bucket === 'ready_shoot').length;
+    const published = enrichedScripts.filter((item) => item.bucket === 'published').length;
     const totalIgViews = enrichedScripts.reduce(
       (sum, item) => sum + (item.igPost?.views || 0),
       0
     );
     const syncedCount = enrichedScripts.filter((item) => Boolean(item.igPost)).length;
-    return { total, draft, readyToShoot, shot, published, totalIgViews, syncedCount };
-  }, [scripts, enrichedScripts]);
+    return { total, readyToShoot, published, totalIgViews, syncedCount };
+  }, [enrichedScripts]);
 
   const openModal = (script: ContentScript | null) => {
     setEditingScript(script);
     setShowModal(true);
   };
 
-  const handleAdvanceStatus = async (script: ContentScript, nextStatus: ScriptStatus) => {
+  const handleAdvanceStatus = async (script: ContentScript, nextStatus: ActiveScriptStatus) => {
     const updated = await updateContentScript(script.id, {
       title: script.title,
       target_account: script.target_account,
@@ -153,6 +178,7 @@ export default function NaskahPage() {
       ig_post_id: script.ig_post_id,
     });
     setScripts((prev) => prev.map((s) => (s.id === script.id ? updated : s)));
+    setStatusFilter(nextStatus);
     push(`Status diubah ke "${SCRIPT_STATUS_LABELS[nextStatus]}".`);
   };
 
@@ -160,10 +186,12 @@ export default function NaskahPage() {
     if (editingId) {
       const updated = await updateContentScript(editingId, input);
       setScripts((prev) => prev.map((s) => (s.id === editingId ? updated : s)));
+      setStatusFilter(updated.status === 'published' ? 'published' : 'ready_shoot');
       push('Naskah berhasil diperbarui.');
     } else {
       const created = await createContentScript(input);
       setScripts((prev) => [created, ...prev]);
+      setStatusFilter(created.status === 'published' ? 'published' : 'ready_shoot');
       push('Naskah baru berhasil disimpan.');
     }
   };
@@ -188,7 +216,7 @@ export default function NaskahPage() {
             visual_reference: s.visual_reference,
             cta: s.cta,
             shoot_date: s.shoot_date,
-            status: s.status === 'draft' || s.status === 'ready_shoot' ? 'published' : s.status,
+            status: 'published',
             ig_permalink: s.ig_permalink || match.permalink,
             ig_post_id: match.post_id,
           });
@@ -316,11 +344,8 @@ export default function NaskahPage() {
       <Card className="p-3 sm:p-3.5 space-y-3">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {[
-            { key: 'ALL' as const, label: 'Semua', count: kpi.total },
-            { key: 'draft' as const, label: '1. Draf', count: kpi.draft },
-            { key: 'ready_shoot' as const, label: '2. Siap Shooting', count: kpi.readyToShoot },
-            { key: 'shot' as const, label: '3. Sudah Shooting', count: kpi.shot },
-            { key: 'published' as const, label: '4. Sudah Publish', count: kpi.published },
+            { key: 'ready_shoot' as const, label: 'Siap Shooting', count: kpi.readyToShoot },
+            { key: 'published' as const, label: 'Sudah Publish', count: kpi.published },
           ].map((tab) => {
             const active = statusFilter === tab.key;
             return (
@@ -383,16 +408,24 @@ export default function NaskahPage() {
       {/* Content */}
       {filtered.length === 0 ? (
         <EmptyState
-          title={search || statusFilter !== 'ALL' ? 'Naskah tidak ditemukan' : 'Belum ada naskah'}
+          title={
+            search
+              ? 'Naskah tidak ditemukan'
+              : statusFilter === 'ready_shoot'
+                ? 'Belum ada naskah siap shooting'
+                : 'Belum ada naskah yang sudah publish'
+          }
           desc={
-            search || statusFilter !== 'ALL'
-              ? 'Coba ubah kata kunci atau pilih tab status lain di atas.'
-              : 'Klik "+ Naskah Baru" untuk mulai menulis judul dan isi naskah.'
+            search
+              ? 'Coba ubah kata kunci atau pindah ke tab sebelahnya.'
+              : statusFilter === 'ready_shoot'
+                ? 'Klik "+ Naskah Baru" untuk menulis naskah yang siap diproduksi.'
+                : 'Tempel link IG pada naskah atau tandai naskah selesai publish.'
           }
         />
       ) : viewMode === 'cards' ? (
         <div className="space-y-3">
-          {filtered.map(({ script, igPost }) => {
+          {filtered.map(({ script, igPost, bucket }) => {
             const bodyText = script.script_body || '';
             const isLongBody =
               bodyText.length > 260 || bodyText.split('\n').length > 5;
@@ -403,8 +436,7 @@ export default function NaskahPage() {
             const visualExpandKey = `${script.id}:visual`;
             const isVisualExpanded = Boolean(expandedIds[visualExpandKey]);
             const igLink = igPost?.permalink || script.ig_permalink || '';
-            const statusKey: ScriptStatus =
-              script.status in SCRIPT_STATUS_LABELS ? script.status : 'draft';
+            const statusKey: ActiveScriptStatus = bucket;
 
             return (
               <Card key={script.id} className="p-4 sm:p-5 space-y-3.5">
@@ -431,7 +463,7 @@ export default function NaskahPage() {
                     <p className="text-xs text-slate-500">
                       Jadwal Shooting:{' '}
                       <strong className="text-slate-800">{formatShootDate(script.shoot_date)}</strong>
-                      {script.shoot_date === todayIso && script.status !== 'published' && (
+                      {script.shoot_date === todayIso && bucket !== 'published' && (
                         <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                           Hari ini
                         </span>
@@ -654,35 +686,15 @@ export default function NaskahPage() {
                     </div>
                   )}
 
-                  {script.status !== 'published' && (
+                  {bucket !== 'published' && (
                     <div className="flex justify-end">
-                      {script.status === 'draft' && (
-                        <button
-                          type="button"
-                          onClick={() => handleAdvanceStatus(script, 'ready_shoot')}
-                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
-                        >
-                          Siap Shooting →
-                        </button>
-                      )}
-                      {script.status === 'ready_shoot' && (
-                        <button
-                          type="button"
-                          onClick={() => handleAdvanceStatus(script, 'shot')}
-                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
-                        >
-                          Sudah Shooting →
-                        </button>
-                      )}
-                      {script.status === 'shot' && (
-                        <button
-                          type="button"
-                          onClick={() => handleAdvanceStatus(script, 'published')}
-                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
-                        >
-                          Tandai Publish →
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleAdvanceStatus(script, 'published')}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
+                      >
+                        Tandai Sudah Publish →
+                      </button>
                     </div>
                   )}
                 </div>
@@ -708,7 +720,7 @@ export default function NaskahPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map(({ script, igPost }) => {
+                {filtered.map(({ script, igPost, bucket }) => {
                   const igLink = igPost?.permalink || script.ig_permalink || '';
                   return (
                     <tr key={script.id} className="hover:bg-slate-50">
@@ -740,10 +752,10 @@ export default function NaskahPage() {
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                            STATUS_BADGE_CLS[script.status]
+                            STATUS_BADGE_CLS[bucket]
                           }`}
                         >
-                          {SCRIPT_STATUS_LABELS[script.status]}
+                          {SCRIPT_STATUS_LABELS[bucket]}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">

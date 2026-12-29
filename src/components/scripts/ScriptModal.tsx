@@ -3,8 +3,12 @@ import { formatDotNumber } from '../../lib/igCsvParser';
 import { isValidUrl, todayJakartaISO } from '../../lib/time';
 import { findMatchingIgPost, formatScriptForAi } from '../../services/scripts';
 import type { IgPostItem } from '../../types/lapIg';
-import type { ContentScript, ContentScriptInput, ScriptStatus } from '../../types/scripts';
-import { SCRIPT_STATUS_LABELS } from '../../types/scripts';
+import type {
+  ActiveScriptStatus,
+  ContentScript,
+  ContentScriptInput,
+} from '../../types/scripts';
+import { ACTIVE_SCRIPT_STATUS_OPTIONS } from '../../types/scripts';
 import { IgThumbnail } from '../lap-ig/IgThumbnail';
 import { Button, Field, SecondaryButton, SelectInput, TextArea, TextInput } from '../ui';
 
@@ -28,7 +32,7 @@ export function ScriptModal({
   const [visualReference, setVisualReference] = useState('');
   const [igPermalink, setIgPermalink] = useState('');
   const [shootDate, setShootDate] = useState(todayJakartaISO());
-  const [status, setStatus] = useState<ScriptStatus>('draft');
+  const [status, setStatus] = useState<ActiveScriptStatus>('ready_shoot');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [copiedAi, setCopiedAi] = useState(false);
@@ -43,14 +47,18 @@ export function ScriptModal({
       setVisualReference(editingScript.visual_reference || '');
       setIgPermalink(editingScript.ig_permalink || '');
       setShootDate(editingScript.shoot_date || '');
-      setStatus(editingScript.status);
+      const normalizedStatus: ActiveScriptStatus =
+        editingScript.status === 'published' || Boolean(editingScript.ig_permalink?.trim())
+          ? 'published'
+          : 'ready_shoot';
+      setStatus(normalizedStatus);
     } else {
       setTitle('');
       setScriptBody('');
       setVisualReference('');
       setIgPermalink('');
       setShootDate(todayJakartaISO());
-      setStatus('draft');
+      setStatus('ready_shoot');
     }
   }, [isOpen, editingScript]);
 
@@ -84,8 +92,7 @@ export function ScriptModal({
 
     setBusy(true);
     try {
-      const nextStatus: ScriptStatus =
-        cleanLink && status === 'draft' ? 'published' : status;
+      const nextStatus: ActiveScriptStatus = cleanLink ? 'published' : status;
 
       await onSave(
         {
@@ -259,11 +266,11 @@ export function ScriptModal({
             <Field label="Status">
               <SelectInput
                 value={status}
-                onChange={(e) => setStatus(e.target.value as ScriptStatus)}
+                onChange={(e) => setStatus(e.target.value as ActiveScriptStatus)}
               >
-                {Object.entries(SCRIPT_STATUS_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
+                {ACTIVE_SCRIPT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </SelectInput>

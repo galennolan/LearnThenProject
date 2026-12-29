@@ -36,12 +36,15 @@ export type OutputType =
   | 'other';
 
 export type OutputPlatform =
+  | 'news'
+  | 'blog'
+  | 'instagram'
+  | 'youtube'
+  | 'tiktok'
+  | 'linkedin'
   | 'github'
   | 'google_colab'
   | 'google_docs'
-  | 'youtube'
-  | 'instagram'
-  | 'blog'
   | 'other';
 
 export interface LearningItem {
@@ -185,11 +188,14 @@ export const OUTPUT_TYPE_LABELS: Record<OutputType, string> = {
 };
 
 export const PLATFORM_LABELS: Record<OutputPlatform, string> = {
+  news: 'Berita',
+  blog: 'Blog / Artikel',
+  instagram: 'Instagram',
+  youtube: 'YouTube',
+  tiktok: 'TikTok',
+  linkedin: 'LinkedIn',
   github: 'GitHub',
   google_colab: 'Google Colab',
   google_docs: 'Google Docs',
-  youtube: 'YouTube',
-  instagram: 'Instagram',
-  blog: 'Blog / Artikel',
   other: 'Lainnya',
 };
