@@ -7,7 +7,10 @@ import {
   parseDriveInventoryCsv,
   splitFileNameAndExt,
 } from '../lib/bkdFileStandardizer';
-import { buildAllAuditedSemestersBundle } from '../lib/bkdDriveAuditSeed';
+import {
+  AUDITED_SEMESTERS,
+  buildAllAuditedSemestersBundle,
+} from '../lib/bkdDriveAuditSeed';
 import {
   DEFAULT_DRIVE_INTERNAL_URL,
   DEFAULT_DRIVE_SISTER_URL,
@@ -85,12 +88,12 @@ function createDefaultPeriodObject(userId: string): BkdPeriod {
   return {
     id: makeId('period'),
     user_id: userId,
-    name: '2026/2027 Ganjil',
+    name: '2025/2026 Genap',
     semester_year: 2026,
     drive_internal_url: DEFAULT_DRIVE_INTERNAL_URL,
     drive_sister_url: DEFAULT_DRIVE_SISTER_URL,
     is_active: true,
-    notes: 'Periode aktif Monitoring BKD Internal BSI & BKD SISTER.',
+    notes: 'Semester aktif BKD Internal BSI & BKD SISTER.',
     created_at: now,
     updated_at: now,
   };
@@ -311,7 +314,7 @@ export async function loadBkdState(): Promise<BkdStateSnapshot> {
             return local;
           }
           const createdPeriod = await createBkdPeriod({
-            name: '2026/2027 Ganjil',
+            name: '2025/2026 Genap',
             semester_year: 2026,
             drive_internal_url: DEFAULT_DRIVE_INTERNAL_URL,
             drive_sister_url: DEFAULT_DRIVE_SISTER_URL,
@@ -478,32 +481,101 @@ export async function seedAuditedDriveSemesters(): Promise<BkdStateSnapshot> {
 
   const bundle = buildAllAuditedSemestersBundle(userId, makeId);
 
+  // Petakan tiap drive_file_id -> nama semester yang benar
+  const targetPeriodNameByDriveId = new Map<string, string>();
+  const targetPeriodNameByEntryTitle = new Map<string, string>();
+  for (const sem of AUDITED_SEMESTERS) {
+    for (const d of sem.docs) {
+      targetPeriodNameByDriveId.set(d.drive_file_id, sem.periodName);
+    }
+    for (const e of sem.entries) {
+      targetPeriodNameByEntryTitle.set(
+        `${e.version}:${e.title.trim().toLowerCase()}`,
+        sem.periodName
+      );
+      // Kompatibilitas judul seed versi lama yang sempat masuk ke 2026/2027 Ganjil
+      if (sem.periodName === '2025/2026 Genap') {
+        targetPeriodNameByEntryTitle.set(
+          `${e.version}:${e.title.replace('PTIK', 'Pengantar Teknologi Informasi & Komunikasi').trim().toLowerCase()}`,
+          sem.periodName
+        );
+      }
+    }
+  }
+
+  // Pastikan 3 periode semester ada
   const periodIdByName = new Map<string, string>();
+  const existingPeriodByName = new Map<string, BkdPeriod>();
+  for (const p of local.periods) {
+    existingPeriodByName.set(p.name.trim().toLowerCase(), p);
+  }
+
   const periodsToAdd: BkdPeriod[] = [];
   for (const p of bundle.periods) {
-    const existing = local.periods.find(
-      (ex) => ex.name.trim().toLowerCase() === p.name.trim().toLowerCase()
-    );
+    const existing = existingPeriodByName.get(p.name.trim().toLowerCase());
     if (existing) {
-      periodIdByName.set(p.id, existing.id);
+      periodIdByName.set(p.name, existing.id);
     } else {
-      periodIdByName.set(p.id, p.id);
+      periodIdByName.set(p.name, p.id);
       periodsToAdd.push(p);
     }
   }
 
+  // Jika ada periode '2026/2027 Ganjil' lama yang terlanjur berisi file 2025/2026,
+  // pindahkan dokumen & aktivitasnya ke semester yang benar agar 2026/2027 Ganjil kembali kosong!
+  const wrongPeriodIds = new Set(
+    local.periods
+      .filter((p) => p.name.trim().toLowerCase() === '2026/2027 ganjil')
+      .map((p) => p.id)
+  );
+
+  const movedDocUpdates: Array<{ id: string; period_id: string }> = [];
+  const reassignedDocs = local.documents.map((d) => {
+    if (!wrongPeriodIds.has(d.period_id) || !d.drive_file_id) return d;
+    const correctName = targetPeriodNameByDriveId.get(d.drive_file_id);
+    if (!correctName) return d;
+    const targetId = periodIdByName.get(correctName);
+    if (!targetId || targetId === d.period_id) return d;
+    movedDocUpdates.push({ id: d.id, period_id: targetId });
+    return { ...d, period_id: targetId };
+  });
+
+  const movedEntryUpdates: Array<{ id: string; period_id: string }> = [];
+  const reassignedEntries = local.entries.map((e) => {
+    if (!wrongPeriodIds.has(e.period_id)) return e;
+    const key = `${e.version}:${e.title.trim().toLowerCase()}`;
+    const correctName =
+      targetPeriodNameByEntryTitle.get(key) ||
+      (e.description?.includes('Genap 2025/2026') ||
+      e.description?.includes('2025/2026') ||
+      e.class_or_ref_code === 'ST 2025/2' ||
+      e.class_or_ref_code === '201903062' ||
+      e.class_or_ref_code === '199409117' ||
+      e.class_or_ref_code === '202204065' ||
+      e.title.includes('2026')
+        ? '2025/2026 Genap'
+        : undefined);
+    if (!correctName) return e;
+    const targetId = periodIdByName.get(correctName);
+    if (!targetId || targetId === e.period_id) return e;
+    movedEntryUpdates.push({ id: e.id, period_id: targetId });
+    return { ...e, period_id: targetId };
+  });
+
+  // Tambah dokumen yang belum ada sama sekali
   const existingDriveIds = new Set(
-    local.documents
-      .filter((d) => d.drive_file_id)
-      .map((d) => d.drive_file_id as string)
+    reassignedDocs.filter((d) => d.drive_file_id).map((d) => d.drive_file_id as string)
   );
   const docsToAdd: BkdDocument[] = [];
   const docIdMap = new Map<string, string>();
 
+  const bundlePeriodNameById = new Map(bundle.periods.map((p) => [p.id, p.name]));
+
   for (const d of bundle.documents) {
-    const mappedPeriodId = periodIdByName.get(d.period_id) || d.period_id;
+    const semName = bundlePeriodNameById.get(d.period_id) || '2025/2026 Genap';
+    const mappedPeriodId = periodIdByName.get(semName) || d.period_id;
     const existingDoc = d.drive_file_id
-      ? local.documents.find((ex) => ex.drive_file_id === d.drive_file_id)
+      ? reassignedDocs.find((ex) => ex.drive_file_id === d.drive_file_id)
       : undefined;
     if (existingDoc && existingDriveIds.has(d.drive_file_id!)) {
       docIdMap.set(d.id, existingDoc.id);
@@ -515,13 +587,14 @@ export async function seedAuditedDriveSemesters(): Promise<BkdStateSnapshot> {
   }
 
   const existingEntryKeys = new Set(
-    local.entries.map((e) => `${e.period_id}:${e.version}:${e.title.toLowerCase()}`)
+    reassignedEntries.map((e) => `${e.period_id}:${e.version}:${e.title.toLowerCase()}`)
   );
   const entriesToAdd: BkdEntry[] = [];
   const newEntryIds = new Set<string>();
 
   for (const e of bundle.entries) {
-    const mappedPeriodId = periodIdByName.get(e.period_id) || e.period_id;
+    const semName = bundlePeriodNameById.get(e.period_id) || '2025/2026 Genap';
+    const mappedPeriodId = periodIdByName.get(semName) || e.period_id;
     const key = `${mappedPeriodId}:${e.version}:${e.title.toLowerCase()}`;
     if (!existingEntryKeys.has(key)) {
       const nextEntry = { ...e, period_id: mappedPeriodId };
@@ -538,11 +611,12 @@ export async function seedAuditedDriveSemesters(): Promise<BkdStateSnapshot> {
     }));
 
   const nextState: BkdStateSnapshot = {
-    periods: [...periodsToAdd, ...local.periods].sort((a, b) =>
-      b.name.localeCompare(a.name)
-    ),
-    documents: [...docsToAdd, ...local.documents],
-    entries: [...local.entries, ...entriesToAdd],
+    periods: [...periodsToAdd, ...local.periods].sort((a, b) => {
+      if (b.semester_year !== a.semester_year) return b.semester_year - a.semester_year;
+      return b.name.localeCompare(a.name);
+    }),
+    documents: [...docsToAdd, ...reassignedDocs],
+    entries: [...reassignedEntries, ...entriesToAdd],
     entryDocuments: [...local.entryDocuments, ...linksToAdd],
   };
   writeLocalState(nextState);
@@ -550,6 +624,12 @@ export async function seedAuditedDriveSemesters(): Promise<BkdStateSnapshot> {
   try {
     if (userId !== 'local') {
       if (periodsToAdd.length > 0) await supabase.from('bkd_periods').insert(periodsToAdd);
+      for (const u of movedDocUpdates) {
+        await supabase.from('bkd_documents').update({ period_id: u.period_id }).eq('id', u.id);
+      }
+      for (const u of movedEntryUpdates) {
+        await supabase.from('bkd_entries').update({ period_id: u.period_id }).eq('id', u.id);
+      }
       if (docsToAdd.length > 0) await supabase.from('bkd_documents').insert(docsToAdd);
       if (entriesToAdd.length > 0) await supabase.from('bkd_entries').insert(entriesToAdd);
       if (linksToAdd.length > 0) await supabase.from('bkd_entry_documents').insert(linksToAdd);
