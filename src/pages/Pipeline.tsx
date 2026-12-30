@@ -716,7 +716,7 @@ export default function PipelinePage() {
                         <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={async () => { const ok = await copyText(postingDraft.naskah, 'Gagal copy naskah.'); if (ok) push('Naskah disalin.', 'success'); }}>Copy Naskah</button>
                       </div>
                       <textarea
-                        className="min-h-[280px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed outline-none focus:border-slate-900"
+                        className="min-h-[280px] w-full rounded-lg border border-slate-300 px-3 py-2 text-base sm:text-sm leading-relaxed outline-none focus:border-slate-900"
                         rows={14}
                         value={postingDraft.naskah}
                         onChange={(e) => {
@@ -734,7 +734,7 @@ export default function PipelinePage() {
                         <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={async () => { const ok = await copyText(postingDraft.visualPrompt, 'Gagal copy visual prompt.'); if (ok) push('Visual prompt disalin.', 'success'); }}>Copy Visual Prompt</button>
                       </div>
                       <textarea
-                        className="min-h-[280px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed outline-none focus:border-slate-900"
+                        className="min-h-[280px] w-full rounded-lg border border-slate-300 px-3 py-2 text-base sm:text-sm leading-relaxed outline-none focus:border-slate-900"
                         rows={14}
                         value={postingDraft.visualPrompt}
                         onChange={(e) => {
