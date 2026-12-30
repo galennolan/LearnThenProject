@@ -118,8 +118,8 @@ export function ScriptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-3 sm:p-4">
+      <div className="w-full max-w-4xl max-h-[94vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-6 py-4">
           <div>
             <h3 className="text-base font-bold text-slate-900">
@@ -150,26 +150,30 @@ export function ScriptModal({
             />
           </Field>
 
-          <Field label="Isi Naskah">
-            <TextArea
-              rows={6}
-              placeholder="Tulis skrip atau poin pembicaraan di sini..."
-              value={scriptBody}
-              onChange={(e) => setScriptBody(e.target.value)}
-            />
-          </Field>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Field label="Isi Naskah">
+              <TextArea
+                rows={16}
+                placeholder="Tulis skrip atau poin pembicaraan di sini..."
+                value={scriptBody}
+                onChange={(e) => setScriptBody(e.target.value)}
+                className="min-h-[320px] leading-relaxed"
+              />
+            </Field>
 
-          <Field
-            label="Acuan Visualisasi (Teks untuk AI · Opsional)"
-            hint="Tulis arahan visual, scene, diagram, atau gaya animasi dalam bentuk teks agar siap disalin ke AI."
-          >
-            <TextArea
-              rows={4}
-              placeholder="cth: Scene 1 (0-3 dtk): Tampilkan teks besar + diagram alur token. Gaya visual: bersih, kontras tinggi, animasi panah bertahap..."
-              value={visualReference}
-              onChange={(e) => setVisualReference(e.target.value)}
-            />
-          </Field>
+            <Field
+              label="Acuan Visualisasi (Teks untuk AI - Opsional)"
+              hint="Tulis arahan visual, scene, diagram, atau gaya animasi dalam bentuk teks agar siap disalin ke AI."
+            >
+              <TextArea
+                rows={16}
+                placeholder="cth: Scene 1 (0-3 dtk): Tampilkan teks besar + diagram alur token. Gaya visual: bersih, kontras tinggi, animasi panah bertahap..."
+                value={visualReference}
+                onChange={(e) => setVisualReference(e.target.value)}
+                className="min-h-[320px] leading-relaxed"
+              />
+            </Field>
+          </div>
 
           {(title.trim() || scriptBody.trim() || visualReference.trim()) && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/40 px-3 py-2">

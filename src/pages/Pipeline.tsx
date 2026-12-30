@@ -90,6 +90,7 @@ export default function PipelinePage() {
   });
   const [aiJson, setAiJson] = useState('');
   const [promptCopied, setPromptCopied] = useState(false);
+  const [postingDraft, setPostingDraft] = useState({ naskah: '', visualPrompt: '' });
 
   const load = async () => {
     setLoading(true);
@@ -139,9 +140,16 @@ export default function PipelinePage() {
     if (!id) {
       setLatestAudit(null);
       setAiJson('');
+      setPostingDraft({ naskah: '', visualPrompt: '' });
       return;
     }
     setAiJson('');
+    try {
+      const raw = localStorage.getItem('pipeline_posting_' + id);
+      setPostingDraft(raw ? JSON.parse(raw) : { naskah: '', visualPrompt: '' });
+    } catch {
+      setPostingDraft({ naskah: '', visualPrompt: '' });
+    }
     void (async () => {
       try {
         const audits = await listAudits(id);
@@ -664,34 +672,83 @@ export default function PipelinePage() {
           )}
 
           {tab === 'posting' && (
-            <Card className="space-y-3">
-              <p className="text-sm font-semibold text-slate-900">Posting Hub</p>
-              <p className="text-xs text-slate-500">Menampilkan item berstatus approved / scheduled / published.</p>
-              <div className="space-y-2">
-                {items.filter((i) => ['approved', 'scheduled', 'published'].includes(i.status)).length === 0 ? (
-                  <p className="text-sm text-slate-500">Belum ada item siap posting.</p>
-                ) : (
-                  items
-                    .filter((i) => ['approved', 'scheduled', 'published'].includes(i.status))
-                    .map((it) => (
-                      <div key={it.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
+            <div className="space-y-4">
+              <Card className="space-y-3">
+                <p className="text-sm font-semibold text-slate-900">Posting Hub</p>
+                <p className="text-xs text-slate-500">Pilih item siap posting, lalu siapkan naskah & visual prompt siap copy.</p>
+                <div className="space-y-2">
+                  {items.filter((i) => ['approved', 'scheduled', 'published'].includes(i.status)).length === 0 ? (
+                    <p className="text-sm text-slate-500">Belum ada item siap posting.</p>
+                  ) : (
+                    items
+                      .filter((i) => ['approved', 'scheduled', 'published'].includes(i.status))
+                      .map((it) => (
+                        <button key={it.id} type="button" onClick={() => setSelectedItemId(it.id)} className={`w-full rounded-xl border p-3 text-left transition ${selectedItem?.id === it.id ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
                           <div className="flex flex-wrap items-center gap-2">
                             <SourceBadge source={it.source_type} />
                             <StatusBadge status={it.status} />
+                            <span className="text-xs text-slate-500">{SOURCE_LABEL[it.source_type]}</span>
                           </div>
                           <p className="mt-1 text-sm font-semibold text-slate-900">{it.title}</p>
-                          <p className="text-xs text-slate-500">{SOURCE_LABEL[it.source_type]}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <SecondaryButton onClick={() => void handleMarkStatus(it, 'scheduled')} disabled={busyId === it.id}>Tandai Scheduled</SecondaryButton>
-                          <Button onClick={() => void handleMarkStatus(it, 'published')} disabled={busyId === it.id}>Tandai Published</Button>
-                        </div>
+                        </button>
+                      ))
+                  )}
+                </div>
+              </Card>
+
+              {selectedItem && ['approved', 'scheduled', 'published'].includes(selectedItem.status) && (
+                <Card className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Naskah & Visual Prompt Siap Copy</p>
+                      <p className="text-xs text-slate-500">Untuk: {selectedItem.title}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <SecondaryButton onClick={() => void handleMarkStatus(selectedItem, 'scheduled')} disabled={busyId === selectedItem.id}>Tandai Scheduled</SecondaryButton>
+                      <Button onClick={() => void handleMarkStatus(selectedItem, 'published')} disabled={busyId === selectedItem.id}>Tandai Published</Button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <label className="block">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-700">Naskah Final</span>
+                        <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={async () => { const ok = await copyText(postingDraft.naskah, 'Gagal copy naskah.'); if (ok) push('Naskah disalin.', 'success'); }}>Copy Naskah</button>
                       </div>
-                    ))
-                )}
-              </div>
-            </Card>
+                      <textarea
+                        className="min-h-[280px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed outline-none focus:border-slate-900"
+                        rows={14}
+                        value={postingDraft.naskah}
+                        onChange={(e) => {
+                          const next = { ...postingDraft, naskah: e.target.value };
+                          setPostingDraft(next);
+                          localStorage.setItem('pipeline_posting_' + selectedItem.id, JSON.stringify(next));
+                        }}
+                        placeholder="Tempel naskah final hasil AI di sini..."
+                      />
+                    </label>
+
+                    <label className="block">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-700">Visual Prompt</span>
+                        <button type="button" className="text-[11px] font-semibold text-indigo-700 hover:underline" onClick={async () => { const ok = await copyText(postingDraft.visualPrompt, 'Gagal copy visual prompt.'); if (ok) push('Visual prompt disalin.', 'success'); }}>Copy Visual Prompt</button>
+                      </div>
+                      <textarea
+                        className="min-h-[280px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed outline-none focus:border-slate-900"
+                        rows={14}
+                        value={postingDraft.visualPrompt}
+                        onChange={(e) => {
+                          const next = { ...postingDraft, visualPrompt: e.target.value };
+                          setPostingDraft(next);
+                          localStorage.setItem('pipeline_posting_' + selectedItem.id, JSON.stringify(next));
+                        }}
+                        placeholder="Tempel prompt visual (gambar/video/thumbnail) di sini..."
+                      />
+                    </label>
+                  </div>
+                </Card>
+              )}
+            </div>
           )}
         </>
       )}

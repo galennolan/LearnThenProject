@@ -453,14 +453,53 @@ export function BkdVersionTab({
                   </div>
                 </div>
 
-                {/* Checklist Persyaratan Dokumen (Klik untuk toggle Terpenuhi / Belum / Tidak Diperlukan) */}
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold text-slate-500">
-                    Persyaratan Bukti (klik item untuk ubah status Belum → Terpenuhi → Tidak Diperlukan):
-                  </p>
+                {/* Checklist Persyaratan Dokumen (mudah dikonfigurasi) */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-slate-600">Kelengkapan Bukti (klik item untuk ubah status)</p>
+                    <div className="flex flex-wrap gap-2">
+                      {entry.requirements.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const now = Date.now();
+                            const defaults: BkdRequirementItem[] = [
+                              { id: `req-${now}-1`, label: version === 'sister' ? 'SK / Surat Tugas (Penugasan)' : 'SK / Surat Tugas', kind: 'penugasan', required: true, status: 'unmet' },
+                              { id: `req-${now}-2`, label: version === 'sister' ? 'Bukti Kinerja (BAP/DPNA/Laporan/Artikel)' : 'Bukti Kinerja (BAP/Presensi/Laporan)', kind: 'kinerja', required: true, status: 'unmet' },
+                            ];
+                            await onSaveEntry({
+                              period_id: entry.period_id, version: entry.version, field: entry.field, subcategory: entry.subcategory,
+                              title: entry.title, description: entry.description, class_or_ref_code: entry.class_or_ref_code,
+                              public_url: entry.public_url, equivalence_key: entry.equivalence_key, status: 'waiting_evidence',
+                              requirements: defaults, notes: entry.notes,
+                            }, entry.id);
+                          }}
+                          className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          + Buat Syarat Default
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextReqs = entry.requirements.map((r) => (r.required && r.status !== 'not_required' ? { ...r, status: 'met' as const } : r));
+                            await onSaveEntry({
+                              period_id: entry.period_id, version: entry.version, field: entry.field, subcategory: entry.subcategory,
+                              title: entry.title, description: entry.description, class_or_ref_code: entry.class_or_ref_code,
+                              public_url: entry.public_url, equivalence_key: entry.equivalence_key, status: 'complete',
+                              requirements: nextReqs, notes: entry.notes,
+                            }, entry.id);
+                          }}
+                          className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          Tandai Semua Terpenuhi
+                        </button>
+                      )}
+                    </div>
+                  </div>
                   {entry.requirements.length === 0 ? (
                     <p className="text-xs text-slate-400 italic">
-                      Belum dikonfigurasi. Klik &ldquo;Ubah&rdquo; untuk menambah syarat dokumen.
+                      Belum ada syarat bukti. Klik "Ubah" untuk tambah syarat, atau gunakan tombol buat syarat default.
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
